@@ -1,14 +1,8 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import speakeasy from 'speakeasy';
-import { readFileSync } from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { JWT_SECRET, verifyToken } from '../middleware/auth.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const SECRET_FILE = path.join(__dirname, '..', '.2fa-secret.json');
+import { readOtpSecretFile } from '../otpSecretFile.js';
 
 const router = express.Router();
 
@@ -52,15 +46,6 @@ function recordAttempt(ip) {
   data.attempts++;
 }
 
-function loadSecret() {
-  try {
-    const data = readFileSync(SECRET_FILE, 'utf8');
-    return JSON.parse(data);
-  } catch (e) {
-    return null;
-  }
-}
-
 router.post('/login', async (req, res) => {
   if (req.tenant) return res.sendStatus(404);
   try {
@@ -78,7 +63,7 @@ router.post('/login', async (req, res) => {
 
     const developmentOnly = process.env.NODE_ENV === 'development' && code === '000000';
     if (!developmentOnly) {
-      const secret = loadSecret();
+      const secret = readOtpSecretFile();
       if (!secret) {
         recordAttempt(ip);
         return res.status(500).json({ error: 'Password not configured' });

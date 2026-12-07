@@ -1,25 +1,11 @@
 import speakeasy from 'speakeasy';
 import qrcode from 'qrcode-terminal';
-import { readFileSync, writeFileSync } from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import { writeFileSync } from 'node:fs';
 import { newOtp } from './sasCredentials.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const SECRET_FILE = path.join(__dirname, '.2fa-secret.json');
-
-function loadSecret() {
-  try {
-    const data = readFileSync(SECRET_FILE, 'utf8');
-    return JSON.parse(data);
-  } catch (e) {
-    return null;
-  }
-}
+import { otpSecretFile, readOtpSecretFile } from './otpSecretFile.js';
 
 function saveSecret(secret) {
-  writeFileSync(SECRET_FILE, JSON.stringify(secret, null, 2));
+  writeFileSync(otpSecretFile, JSON.stringify(secret, null, 2));
 }
 
 function generateSecret() {
@@ -41,7 +27,7 @@ function displayQR(secret) {
 }
 
 function main() {
-  let secret = loadSecret();
+  let secret = readOtpSecretFile();
   if (!secret) {
     console.log('No 2FA secret found. Generating new one...');
     secret = generateSecret();

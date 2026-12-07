@@ -6,6 +6,7 @@ import { openCatalog } from './dao/index.js';
 import { openSas } from './dao/sas.js';
 import { JWT_SECRET, SAS_JWT_SECRET, SAS_LOCAL_SETUP } from './middleware/auth.js';
 import { createSasRoutes } from './routes/sas.js';
+import { resolveSuperAdminOtpSecret } from './otpSecretFile.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(directory, 'public');
@@ -39,10 +40,9 @@ async function configureStandalone() {
 }
 
 async function configureSas() {
-  const configuredOtpSecret = (process.env.SAS_ADMIN_TOTP_SECRET || '').trim().toUpperCase();
-  const adminSecret = /^[A-Z2-7]{32,}={0,6}$/.test(configuredOtpSecret) ? configuredOtpSecret : null;
+  const adminSecret = resolveSuperAdminOtpSecret(process.env.SAS_ADMIN_TOTP_SECRET);
   if (!SAS_LOCAL_SETUP && (SAS_JWT_SECRET === JWT_SECRET || Buffer.byteLength(SAS_JWT_SECRET) < 32 || !adminSecret)) {
-    throw new Error('SAS requires its own SAS_JWT_SECRET (32 bytes or more) and SAS_ADMIN_TOTP_SECRET (Base32).');
+    throw new Error('SAS requires its own SAS_JWT_SECRET (32 bytes or more) and a Base32 SuperAdmin secret in SAS_ADMIN_TOTP_SECRET or .2fa-secret.json.');
   }
   const dataDir = path.resolve(process.env.SAS_DATA_DIR || './data/sas');
   const fromPublic = path.relative(publicDir, dataDir);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import speakeasy from 'speakeasy';
 import { openDatabase } from '../dao/db.js';
+import { resolveSuperAdminOtpSecret } from '../otpSecretFile.js';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const initialPassword = 'catalogue-initial';
@@ -53,6 +54,20 @@ async function startServer(t, config) {
 
 const otp = (secret, time = Math.floor(Date.now() / 1000)) =>
   speakeasy.totp({ secret, encoding: 'base32', time });
+
+test('SAS uses the existing 2FA file when the SuperAdmin secret is unset', async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-sas-otp-test-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = path.join(folder, '.2fa-secret.json');
+  const fileSecret = speakeasy.generateSecret({ length: 32 });
+  const dedicatedSecret = speakeasy.generateSecret({ length: 32 }).base32;
+  assert.equal(resolveSuperAdminOtpSecret(undefined, file), null);
+  await writeFile(file, JSON.stringify(fileSecret));
+  assert.equal(resolveSuperAdminOtpSecret(undefined, file), fileSecret.base32);
+  assert.equal(resolveSuperAdminOtpSecret('  ', file), fileSecret.base32);
+  assert.equal(resolveSuperAdminOtpSecret(dedicatedSecret, file), dedicatedSecret);
+  assert.equal(resolveSuperAdminOtpSecret('invalid', file), null);
+});
 
 test('SAS starts without secrets and accepts the setup code on direct local connections', { timeout: 20000 }, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'aygift-sas-local-test-'));

@@ -51,13 +51,13 @@ Pass these settings as environment variables to the application or container. Re
 | Variable | Description |
 | --- | --- |
 | `SAS_JWT_SECRET` | Persistent session signing key of at least 32 bytes, distinct from `JWT_SECRET`. Set it for a public deployment. |
-| `SAS_ADMIN_TOTP_SECRET` | Base32 secret for the SuperAdmin’s authenticator app. Required when `SAS_JWT_SECRET` is set. |
+| `SAS_ADMIN_TOTP_SECRET` | Base32 secret for the SuperAdmin’s authenticator app. When unset or empty, SAS uses the `base32` value in `src/.2fa-secret.json`. One of these sources must provide a valid secret when `SAS_JWT_SECRET` is set. |
 | `SAS_DATA_DIR` | Directory containing the account database, catalog databases, and uploads. The default is `./data/sas`. Keep it outside the public directory. |
 | `SAS_TRUST_PROXY` | Optional trusted reverse proxy IP address or CIDR range. AyGift uses the client address for sign-in rate limiting. |
 
 ## Deploy SAS
 
-1. Run `node manage-2fa.js --sas` from `src`. Scan the QR code and save the printed Base32 value as `SAS_ADMIN_TOTP_SECRET`. Each run generates a new secret.
+1. To keep an existing authenticator entry, keep its `src/.2fa-secret.json` in place and leave `SAS_ADMIN_TOTP_SECRET` unset. In a container, mount the file at `/usr/src/app/.2fa-secret.json`, ideally read-only. For a dedicated SuperAdmin secret, run `node manage-2fa.js --sas` from `src`, scan the QR code, and set `SAS_ADMIN_TOTP_SECRET` to the printed Base32 value. Each run generates a new secret.
 2. Generate a signing key with the command below and save the output as `SAS_JWT_SECRET`.
 3. Set `APP_MODE=sas` and start AyGift with `npm start` or Docker. Serve the app over HTTPS and restrict access to the data directory and secrets.
 
