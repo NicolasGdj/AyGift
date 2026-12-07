@@ -1,6 +1,5 @@
 import express from 'express';
 import { Transaction } from 'sequelize';
-import { sequelize, Item, ItemBook } from '../dao/index.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { createGuestToken, isAnonymousBooking, normalizeGuestName, ownsBooking, readGuest } from '../middleware/guest.js';
 
@@ -18,10 +17,11 @@ router.post('/session', (req, res) => {
   if (!name || name.length > 255 || isAnonymousBooking(name)) {
     return res.status(400).json({ error: 'Saisissez un prénom ou un nom valide.' });
   }
-  res.set('Cache-Control', 'no-store').json({ token: createGuestToken(name), name });
+  res.set('Cache-Control', 'no-store').json({ token: createGuestToken(name, req.tenant), name });
 });
 
 router.get('/:itemId', requireGuest, async (req, res, next) => {
+  const { Item, ItemBook } = req.catalog;
   try {
     const item = await Item.findByPk(req.params.itemId);
     if (!item || item.owned) return res.status(404).json({ error: 'Article indisponible.' });
@@ -41,6 +41,7 @@ router.get('/:itemId', requireGuest, async (req, res, next) => {
 });
 
 router.post('/', requireGuest, async (req, res, next) => {
+  const { sequelize, Item, ItemBook } = req.catalog;
   try {
     const { item_id, interested } = req.body || {};
     if (typeof interested !== 'boolean') return res.sendStatus(400);
@@ -74,7 +75,7 @@ router.delete('/:itemId?', authenticateToken, async (req, res, next) => {
   try {
     if (req.user.role !== 'admin') return res.sendStatus(403);
     const { itemId } = req.params;
-    await ItemBook.destroy({ where: itemId ? { item_id: itemId } : {} });
+    await req.catalog.ItemBook.destroy({ where: itemId ? { item_id: itemId } : {} });
     res.sendStatus(204);
   } catch (error) {
     next(error);

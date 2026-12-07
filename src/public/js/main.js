@@ -4,13 +4,16 @@ import { formatPrice, itemMethods } from './methods/items.js';
 import { uiMethods } from './methods/ui.js';
 import { bulkMethods } from './methods/bulk.js';
 import { settingsMethods, orderedCategories } from './methods/settings.js';
-import { defaultSettings, maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows } from './settings.js';
+import { adminTabLabels, defaultSettings, guestTabLabels, maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows, maxTabIntroLength, maxTabTitleLength } from './settings.js';
+import { colorLabels, hasLowContrast, palettes, styleOptions } from './themes.js';
+import { profileMethods } from './methods/profile.js';
 import { imageMethods } from './methods/images.js';
 import { rouletteMethods } from './methods/roulette.js';
+import { isSasCatalog } from './catalog-api.js';
 
 const partials = ['welcome', 'main', 'admin', 'modals', 'bulk', 'notifications', 'gift-shelf', 'item-card'];
 const templates = await Promise.all(partials.map(async (name) => {
-  const response = await fetch(`composants/${name}.html`);
+  const response = await fetch(`/composants/${name}.html`);
   if (!response.ok) throw new Error(`Impossible de charger ${name}`);
   return response.text();
 }));
@@ -24,6 +27,8 @@ Vue.createApp({
       welcomeStep: 'choice',
       loginPending: false,
       loginError: '',
+      isSasCatalog,
+      loginMethod: isSasCatalog ? 'password' : 'otp',
       otpFieldType: CSS.supports('-webkit-text-security', 'disc') ? 'text' : 'password',
       guestName: '',
       guestPending: false,
@@ -33,7 +38,14 @@ Vue.createApp({
       isAdmin: false,
       token: null,
       adminView: 'articles',
-      adminViews: { articles: 'Articles', owned: 'Déjà possédés', categories: 'Catégories', featured: 'Mise en avant', sizes: 'Mes tailles', avoid: 'Pas pour moi', welcome: 'Page de connexion', appearance: 'Apparence', preview: 'Aperçu invité' },
+      adminTabLabels,
+      guestTabLabels,
+      maxTabTitleLength,
+      maxTabIntroLength,
+      palettes,
+      colorLabels,
+      styleOptions,
+      themePreviewDevice: 'desktop',
       guestView: 'home',
       guestToken: '',
       filtersOpen: false,
@@ -48,6 +60,11 @@ Vue.createApp({
       recentItems: [],
       featuredRequest: 0,
       featuredChoices: {},
+      profileItems: {},
+      profilePicker: null,
+      profileRequest: 0,
+      profileLoading: false,
+      profileError: false,
       categories: [],
       pages: { articles: emptyPage(), wishlist: emptyPage(), owned: emptyPage() },
       catalogVersion: 0,
@@ -59,6 +76,7 @@ Vue.createApp({
       reservationError: false,
       reservationRequest: 0,
       pendingInterests: {},
+      pendingReactivations: {},
       searchQuery: '',
       priceMin: '',
       priceMax: '',
@@ -99,34 +117,47 @@ Vue.createApp({
   },
   computed: {
     publicView() { return !this.isAdmin || this.adminView === 'preview'; },
+    adminViews() { return { ...this.adminTabLabels, ...this.settings.adminTabTitles }; },
     guestViews() {
       const links = [
-        { view: 'home', hash: '#cadeaux', label: 'Idées cadeaux' },
-        { view: 'owned', hash: '#possede', label: 'Déjà possédés' },
-        { view: 'sizes', hash: '#mes-tailles', label: 'Mes tailles' }
+        { view: 'home', hash: '#cadeaux' },
+        { view: 'owned', hash: '#possede' },
+        { view: 'profile', hash: '#en-savoir-plus' }
       ];
-      if (this.settings.avoidEnabled) links.push({ view: 'avoid', hash: '#pas-pour-moi', label: 'Pas pour moi' });
-      if (this.settings.rouletteEnabled) links.push({ view: 'roulette', hash: '#roulette', label: 'Roulette' });
-      return links;
+      if (this.settings.avoidEnabled) links.push({ view: 'avoid', hash: '#pas-pour-moi' });
+      if (this.settings.rouletteEnabled) links.push({ view: 'roulette', hash: '#roulette' });
+      return links.map(entry => ({ ...entry, label: this.settings.guestTabTitles[entry.view] || this.guestTabLabels[entry.view] }));
+    },
+    guestHeading() {
+      if (this.guestView === 'home' && !this.settings.guestTabTitles.home) return `La liste de ${this.owner}`;
+      return this.guestViews.find(entry => entry.view === this.guestView)?.label;
+    },
+    activePalette() {
+      return this.palettes.find(palette => Object.keys(this.colorLabels).every(key => palette.colors[key] === this.draft.colors[key]));
+    },
+    lowPaletteContrast() { return hasLowContrast(this.draft.colors); },
+    activeFilterCount() {
+      return [this.selectedCategory !== null, this.priceMin !== '', this.priceMax !== ''].filter(Boolean).length;
     },
     owner() { return this.settings.welcome.ownerName || this.defaultOwner; },
     categoryList() { return orderedCategories(this.categories, this.settings.categoryOrder); },
     categoryNames() { return Object.fromEntries(this.categories.map(category => [category.id, category.name])); },
     draftCategories() { return orderedCategories(this.categories, this.draft.categoryOrder); },
     activeFilters() {
-      return !!this.searchQuery.trim() || this.selectedCategory !== null || this.priceMin !== '' || this.priceMax !== '';
+      return !!this.searchQuery.trim() || this.activeFilterCount > 0;
     },
     featuredTitle() { return this.settings.featuredTitle.replaceAll('#', this.featuredItems.length); },
     filterKey() { return JSON.stringify([this.searchQuery.trim(), this.selectedCategory, this.priceMin, this.priceMax]); },
     homeShelves() { return this.guestView === 'home' && !this.activeFilters; },
     guestShelfKeys() { return this.categoryList.map(category => `category-${category.id}`); },
+    guestShelfCategories() { return this.categoryList.filter(category => this.pages[`category-${category.id}`]?.items.length); },
     guestResultKey() { return this.guestView === 'owned' ? 'owned' : 'wishlist'; },
     settingsDirty() { return JSON.stringify(this.settings) !== JSON.stringify(this.draft); }
   },
   watch: {
     filterKey() { if (!this.showWelcome) this.queueCatalog(); }
   },
-  methods: { ...authMethods, ...dataMethods, ...itemMethods, ...uiMethods, ...bulkMethods, ...settingsMethods, ...imageMethods, ...rouletteMethods },
+  methods: { ...authMethods, ...dataMethods, ...itemMethods, ...uiMethods, ...bulkMethods, ...settingsMethods, ...imageMethods, ...rouletteMethods, ...profileMethods },
   async mounted() {
     try {
       await this.loadSettings();

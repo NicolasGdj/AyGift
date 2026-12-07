@@ -7,6 +7,7 @@
     <div class="item-content">
       <span v-if="category" class="item-category">{{ category }}</span>
       <h3>{{ item.name }}</h3>
+      <span v-if="item.owned" class="hint">Déjà possédé</span>
       <reservation-badge v-if="!item.owned && !preview" :count="count" :interested="interested"></reservation-badge>
       <span v-if="item.price !== null && item.price !== '' && item.price !== undefined" class="item-price">{{ formatPrice(item.price) }}</span>
     </div>

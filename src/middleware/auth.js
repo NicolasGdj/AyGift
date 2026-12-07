@@ -1,9 +1,25 @@
+import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
 export const JWT_SECRET = process.env.JWT_SECRET || 'aygift-secret-key-change-in-production';
+export const SAS_LOCAL_SETUP = !process.env.SAS_JWT_SECRET;
+export const SAS_JWT_SECRET = process.env.SAS_JWT_SECRET || randomBytes(32);
 
-export function verifyToken(token) {
-  const user = jwt.verify(token, JWT_SECRET);
+export function signTenantToken(tenant, expiresIn = '1d') {
+  return jwt.sign({ role: 'admin', user: tenant.name, version: tenant.credentialsVersion }, SAS_JWT_SECRET,
+    { algorithm: 'HS256', audience: 'aygift-sas-catalog', subject: tenant.id, expiresIn });
+}
+
+export function verifyToken(token, tenant) {
+  if (tenant) {
+    const user = jwt.verify(token, SAS_JWT_SECRET, {
+      algorithms: ['HS256'], audience: 'aygift-sas-catalog', subject: tenant.id
+    });
+    if (user.role !== 'admin' || user.version !== tenant.credentialsVersion) throw new Error('Invalid catalog session');
+    return user;
+  }
+  const user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+  if (user.role !== 'admin' || user.aud) throw new Error('Invalid standalone session');
   if (user.developmentOnly && process.env.NODE_ENV !== 'development') {
     throw new Error('Development session');
   }
@@ -19,7 +35,7 @@ export function authenticateToken(req, res, next) {
   }
 
   try {
-    req.user = verifyToken(token);
+    req.user = verifyToken(token, req.tenant);
     next();
   } catch (error) {
     return res.status(403).json({ error: 'Invalid or expired token' });

@@ -1,3 +1,4 @@
+import { apiFetch } from '../catalog-api.js';
 const pageSize = 12;
 
 export function emptyPage() {
@@ -14,7 +15,7 @@ export const dataMethods = {
   },
   async loadCategories() {
     try {
-      const response = await fetch('/api/categories');
+      const response = await apiFetch('/api/categories');
       if (!response.ok) throw new Error('Catégories indisponibles');
       this.categories = await response.json();
     } catch {
@@ -25,6 +26,7 @@ export const dataMethods = {
     return !this.isAdmin && this.guestToken ? { 'X-AyGift-Guest': this.guestToken } : {};
   },
   guestViewFromHash() {
+    if (location.hash === '#mes-tailles') return 'profile';
     return this.guestViews.find(entry => entry.hash === location.hash)?.view || 'home';
   },
   syncGuestHash() {
@@ -41,13 +43,12 @@ export const dataMethods = {
   },
   async loadGuestHighlights() {
     const request = ++this.featuredRequest;
-    const paths = {
-      featuredItems: '/api/items/featured',
-      recentItems: `/api/items?recent=true&limit=${this.settings.recentLimit}`
-    };
+    const paths = { featuredItems: '/api/items/featured' };
+    if (this.settings.recentEnabled) paths.recentItems = `/api/items?recent=true&limit=${this.settings.recentLimit}`;
+    else this.recentItems = [];
     await Promise.all(Object.entries(paths).map(async ([field, url]) => {
       try {
-        const response = await fetch(url, { headers: this.guestHeaders(), cache: 'no-store' });
+        const response = await apiFetch(url, { headers: this.guestHeaders(), cache: 'no-store' });
         if (!response.ok) throw new Error('Sélection indisponible');
         const items = await response.json();
         if (request === this.featuredRequest) this[field] = items;
@@ -73,14 +74,15 @@ export const dataMethods = {
   },
   catalogKeys() {
     if (this.publicView) {
-      if (['sizes', 'avoid', 'roulette'].includes(this.guestView)) return [];
+      if (['profile', 'avoid', 'roulette'].includes(this.guestView)) return [];
       return this.homeShelves ? this.guestShelfKeys : [this.guestResultKey];
     }
-    return ['articles', 'featured', 'owned'].includes(this.adminView) ? ['articles'] : [];
+    return ['articles', 'featured', 'owned'].includes(this.adminView) || (this.adminView === 'profile' && this.profilePicker) ? ['articles'] : [];
   },
   async loadCatalog() {
     this.resetCatalog();
     if (this.publicView && this.guestView === 'roulette') return this.loadRoulette();
+    if (this.publicView && this.guestView === 'profile') return this.loadProfileItems(this.settings.profileCategories);
     await Promise.all(this.catalogKeys().map(key => this.loadPage(key)));
   },
   catalogParams(categoryId = this.selectedCategory) {
@@ -101,9 +103,11 @@ export const dataMethods = {
     const params = this.catalogParams(categoryId);
     params.set('offset', page.items.length);
     params.set('limit', pageSize + 1);
-    params.set('owned', String(key === 'owned' || (!this.publicView && this.adminView === 'owned')));
+    if (this.publicView || this.adminView !== 'profile') {
+      params.set('owned', String(key === 'owned' || (!this.publicView && this.adminView === 'owned')));
+    }
     try {
-      const response = await fetch(`/api/items?${params}`, { headers: this.guestHeaders() });
+      const response = await apiFetch(`/api/items?${params}`, { headers: this.guestHeaders() });
       if (!response.ok) throw new Error('Catalogue indisponible');
       const items = await response.json();
       if (version !== this.catalogVersion) return;
@@ -140,7 +144,7 @@ export const dataMethods = {
   async deleteCategory(category) {
     if (!confirm(`Supprimer la catégorie « ${category.name} » et tous ses articles ?`)) return;
     try {
-      const response = await fetch(`/api/categories/${category.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${this.token}` } });
+      const response = await apiFetch(`/api/categories/${category.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${this.token}` } });
       if (!response.ok) throw new Error('Suppression impossible');
       if (this.selectedCategory === category.id) this.selectedCategory = null;
       await this.loadInitialData();
@@ -152,7 +156,7 @@ export const dataMethods = {
   async saveCategory() {
     const editing = this.editingCategory;
     try {
-      const response = await fetch(editing ? `/api/categories/${editing.id}` : '/api/categories', {
+      const response = await apiFetch(editing ? `/api/categories/${editing.id}` : '/api/categories', {
         method: editing ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
         body: JSON.stringify(this.categoryForm)

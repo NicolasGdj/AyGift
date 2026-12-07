@@ -1,3 +1,4 @@
+import { apiFetch } from '../catalog-api.js';
 const getAuthHeaders = (token) => ({
   'Content-Type': 'application/json',
   Authorization: `Bearer ${token}`
@@ -25,7 +26,7 @@ export const itemMethods = {
   formatReservationDate(date) { return reservationDate.format(new Date(date)); },
   applyBookingStatus(item, status) {
     const rouletteItem = this.rouletteItems.find(candidate => candidate.id === item.id);
-    const copies = [item, this.selectedItem, this.rouletteResult, rouletteItem, ...this.featuredItems, ...this.recentItems,
+    const copies = [item, this.selectedItem, this.rouletteResult, rouletteItem, this.profileItems[item.id], ...this.featuredItems, ...this.recentItems,
       ...Object.values(this.pages).flatMap(page => page.items)];
     for (const copy of copies) {
       if (copy?.id === item.id) Object.assign(copy, status);
@@ -40,7 +41,7 @@ export const itemMethods = {
     }
     this.reservationLoading = true;
     try {
-      const response = await fetch(`/api/bookings/${item.id}`, { headers: this.guestHeaders(), cache: 'no-store' });
+      const response = await apiFetch(`/api/bookings/${item.id}`, { headers: this.guestHeaders(), cache: 'no-store' });
       if (!response.ok) throw new Error('Réservations indisponibles');
       const { reservations } = await response.json();
       if (request !== this.reservationRequest || this.selectedItem?.id !== item.id) return;
@@ -59,7 +60,7 @@ export const itemMethods = {
     if (this.isAdmin || item.owned || this.pendingInterests[item.id]) return;
     this.pendingInterests[item.id] = true;
     try {
-      const response = await fetch('/api/bookings', {
+      const response = await apiFetch('/api/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...this.guestHeaders() },
         body: JSON.stringify({ item_id: item.id, interested: !item.user_interested })
@@ -94,7 +95,7 @@ export const itemMethods = {
   },
   async updateItem(item, body, message) {
     try {
-      const response = await fetch(`/api/items/${item.id}`, {
+      const response = await apiFetch(`/api/items/${item.id}`, {
         method: 'PUT',
         headers: getAuthHeaders(this.token),
         body: JSON.stringify(body)
@@ -110,8 +111,26 @@ export const itemMethods = {
   renewInterest(item) {
     return this.updateItem(item, { last_interest_date: new Date().toISOString() }, 'Envie renouvelée.');
   },
-  toggleOwned(item) {
-    return this.updateItem(item, { owned: !item.owned }, item.owned ? 'Rétabli dans les idées cadeaux.' : 'Déplacé dans les articles déjà possédés.');
+  markOwned(item) {
+    return this.updateItem(item, { owned: true }, 'Déplacé dans les articles déjà possédés.');
+  },
+  async reactivateItem(item) {
+    if (!this.isAdmin || !item.owned || this.pendingReactivations[item.id]) return;
+    this.pendingReactivations[item.id] = true;
+    try {
+      const response = await apiFetch(`/api/items/${item.id}/reactivate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.token}` }
+      });
+      if (!response.ok) throw new Error('Article indisponible');
+      if (this.selectedItem?.id === item.id) this.closeItemDetail();
+      this.showNotification('Article remis dans les idées cadeaux. Les réservations ont été effacées.');
+      await this.loadInitialData();
+    } catch {
+      this.showNotification('Impossible de remettre l’article dans les idées cadeaux.', 'error');
+    } finally {
+      delete this.pendingReactivations[item.id];
+    }
   },
   async saveItem(event) {
     if (this.itemSaving || this.imageLoading) return;
@@ -122,7 +141,7 @@ export const itemMethods = {
     const form = { ...this.itemForm };
     try {
       const payload = { ...form, price: form.price === '' ? null : form.price, imageData: this.croppedImageData() };
-      const response = await fetch(editing ? `/api/items/${editing.id}` : '/api/items', {
+      const response = await apiFetch(editing ? `/api/items/${editing.id}` : '/api/items', {
         method: editing ? 'PUT' : 'POST',
         headers: getAuthHeaders(this.token),
         body: JSON.stringify(payload)
@@ -164,7 +183,7 @@ export const itemMethods = {
     const question = item ? `Effacer toutes les réservations pour « ${item.name} » ?` : 'Effacer toutes les réservations du site ?';
     if (!confirm(question)) return;
     try {
-      const response = await fetch(item ? `/api/bookings/${item.id}` : '/api/bookings', {
+      const response = await apiFetch(item ? `/api/bookings/${item.id}` : '/api/bookings', {
         method: 'DELETE', headers: getAuthHeaders(this.token)
       });
       if (!response.ok) throw new Error('Suppression impossible');
@@ -176,7 +195,7 @@ export const itemMethods = {
   async deleteItem(item) {
     if (!confirm(`Supprimer l’article « ${item.name} » ?`)) return;
     try {
-      const response = await fetch(`/api/items/${item.id}`, { method: 'DELETE', headers: getAuthHeaders(this.token) });
+      const response = await apiFetch(`/api/items/${item.id}`, { method: 'DELETE', headers: getAuthHeaders(this.token) });
       if (!response.ok) throw new Error('Suppression impossible');
       this.selectedItem = null;
       await this.loadInitialData();

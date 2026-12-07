@@ -1,11 +1,7 @@
-import { fileURLToPath } from 'node:url';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { Item } from '../dao/index.js';
 
-const imagesDir = fileURLToPath(new URL('../public/images/uploads/', import.meta.url));
-const imagesUrl = '/images/uploads/';
 const maxBytes = 2 * 1024 * 1024;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -17,7 +13,7 @@ function imageExtension(bytes) {
   return null;
 }
 
-export async function storeCroppedImage(data) {
+export async function storeCroppedImage({ directory, urlPrefix }, data) {
   if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > Math.ceil(maxBytes / 3) * 4) {
     throw new Error('Image invalide ou trop volumineuse.');
   }
@@ -27,16 +23,18 @@ export async function storeCroppedImage(data) {
     throw new Error('Image invalide ou trop volumineuse.');
   }
   const name = randomUUID() + extension;
-  await fs.mkdir(imagesDir, { recursive: true });
-  await fs.writeFile(path.join(imagesDir, name), bytes, { flag: 'wx' });
-  return imagesUrl + name;
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, name), bytes, { flag: 'wx' });
+  return urlPrefix + name;
 }
 
-export async function removeUnusedImage(url) {
-  if (typeof url !== 'string' || !url.startsWith(imagesUrl)) return;
+export async function removeUnusedImage({ directory, urlPrefix }, Item, url) {
+  if (typeof url !== 'string' || !url.startsWith(urlPrefix)) return;
+  const name = url.slice(urlPrefix.length);
+  if (!/^[\da-f-]{36}\.[a-z\d][a-z\d.+-]*$/i.test(name)) return;
   try {
     if (await Item.count({ where: { image: url } })) return;
-    await fs.unlink(path.join(imagesDir, path.basename(url)));
+    await fs.unlink(path.join(directory, name));
   } catch (error) {
     if (error.code !== 'ENOENT') console.error('Unable to clean up item image:', error.message);
   }

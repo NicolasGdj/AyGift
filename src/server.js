@@ -1,32 +1,125 @@
 import express from 'express';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import apiRouter from './api.js';
-import { syncDatabase } from './dao/index.js';
+import { openCatalog } from './dao/index.js';
+import { openSas } from './dao/sas.js';
+import { JWT_SECRET, SAS_JWT_SECRET, SAS_LOCAL_SETUP } from './middleware/auth.js';
+import { createSasRoutes } from './routes/sas.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
+const directory = path.dirname(fileURLToPath(import.meta.url));
+const publicDir = path.join(directory, 'public');
+const viewsDir = path.join(directory, 'views');
+const mode = (process.env.APP_MODE || 'standalone').toLowerCase();
 const app = express();
-const PORT = process.env.PORT || 3000;
+const port = process.env.PORT || 3000;
+const noStore = (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+};
+const sasNotFound = (_req, res) => {
+  res.set('Cache-Control', 'no-store').status(404).sendFile(path.join(viewsDir, 'sas-not-found.html'));
+};
 
-// Middleware
-app.use(express.urlencoded({ extended: true }));
-
-// API routes
-app.use('/api', apiRouter);
-
-// Serve static files from /public
-app.use(express.static(path.join(__dirname, 'public')));
-
-// Root route returning index.html (already handled by static middleware)
-app.get('/', (_req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+app.disable('x-powered-by');
+app.get('/vendor/vue.js', (_req, res) => {
+  res.sendFile(fileURLToPath(import.meta.resolve('vue/dist/vue.global.prod.js')));
 });
 
-// Initialize database and start server
-syncDatabase().then(() => {
-  app.listen(PORT, () => {
-    console.log(`Express server started at http://localhost:${PORT}`);
+async function configureStandalone() {
+  const catalog = await openCatalog(process.env.DATABASE_PATH || './database.sqlite');
+  catalog.owner = process.env.OWNER || 'Owner';
+  catalog.images = { directory: path.join(publicDir, 'images', 'uploads'), urlPrefix: '/images/uploads/' };
+  app.use(express.urlencoded({ extended: true }));
+  app.use('/api', (req, _res, next) => {
+    req.catalog = catalog;
+    next();
+  }, apiRouter);
+  app.use(express.static(publicDir));
+}
+
+async function configureSas() {
+  const configuredOtpSecret = (process.env.SAS_ADMIN_TOTP_SECRET || '').trim().toUpperCase();
+  const adminSecret = /^[A-Z2-7]{32,}={0,6}$/.test(configuredOtpSecret) ? configuredOtpSecret : null;
+  if (!SAS_LOCAL_SETUP && (SAS_JWT_SECRET === JWT_SECRET || Buffer.byteLength(SAS_JWT_SECRET) < 32 || !adminSecret)) {
+    throw new Error('SAS requires its own SAS_JWT_SECRET (32 bytes or more) and SAS_ADMIN_TOTP_SECRET (Base32).');
+  }
+  const dataDir = path.resolve(process.env.SAS_DATA_DIR || './data/sas');
+  const fromPublic = path.relative(publicDir, dataDir);
+  if (!fromPublic || (!fromPublic.startsWith(`..${path.sep}`) && fromPublic !== '..' && !path.isAbsolute(fromPublic))) {
+    throw new Error('SAS_DATA_DIR must be outside the public directory.');
+  }
+  const sas = await openSas(dataDir);
+  const routes = createSasRoutes(sas, adminSecret);
+  if (process.env.SAS_TRUST_PROXY) app.set('trust proxy', process.env.SAS_TRUST_PROXY);
+
+  app.use((_req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    });
+    next();
   });
-});
+  app.get('/admin', noStore, (_req, res) => res.sendFile(path.join(viewsDir, 'sas-admin.html')));
+  app.use('/api/sas', noStore, routes.admin, (_req, res) => res.sendStatus(404));
+  app.use('/api', (_req, res) => res.sendStatus(404));
+  app.get('/style.css', (_req, res) => res.sendFile(path.join(publicDir, 'style.css')));
+  app.get('/images/item-placeholder.png', (_req, res) => res.sendFile(path.join(publicDir, 'images', 'item-placeholder.png')));
+  for (const asset of ['js', 'composants']) {
+    app.use(`/${asset}`, express.static(path.join(publicDir, asset), { index: false, redirect: false }));
+  }
+
+  const tenant = express.Router();
+  tenant.get('/', noStore, (_req, res) => res.sendFile(path.join(publicDir, 'index.html')));
+  tenant.get('/images/uploads/:name', (req, res) => {
+    const { name } = req.params;
+    if (!/^[\da-f-]{36}\.(?:jpg|png|webp)$/.test(name)) return res.sendStatus(404);
+    res.sendFile(name, { root: sas.imagesFor(req.tenant).directory }, error => {
+      if (error && !res.headersSent) res.sendStatus(404);
+    });
+  });
+  tenant.use('/api', noStore);
+  tenant.use('/api/auth', routes.tenantLogin);
+  tenant.use('/api', async (req, _res, next) => {
+    try {
+      req.catalog = { ...await sas.catalogFor(req.tenant), owner: req.tenant.name };
+      next();
+    } catch (error) {
+      next(error);
+    }
+  }, apiRouter, (_req, res) => res.sendStatus(404));
+  app.use('/:slug', async (req, res, next) => {
+    try {
+      req.tenant = await routes.lookupAccount(req.params.slug);
+      if (!req.tenant) return req.path === '/' ? sasNotFound(req, res) : res.sendStatus(404);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  }, tenant);
+  app.use(sasNotFound);
+}
+
+try {
+  if (mode === 'standalone') {
+    await configureStandalone();
+  } else if (mode === 'sas') {
+    await configureSas();
+  } else {
+    throw new Error('APP_MODE must be standalone or sas.');
+  }
+  app.use((error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+    if (status === 500) console.error(error);
+    res.status(status).json({ error: status === 500 ? 'Service indisponible.' : 'Requête invalide.' });
+  });
+  const server = app.listen(port, () => {
+    const address = server.address();
+    console.log(`AyGift (${mode}) listening on port ${typeof address === 'string' ? address : address.port}`);
+  });
+} catch (error) {
+  console.error('Unable to start AyGift:', error.message);
+  process.exitCode = 1;
+}

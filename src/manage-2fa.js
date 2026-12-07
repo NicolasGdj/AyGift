@@ -3,6 +3,7 @@ import qrcode from 'qrcode-terminal';
 import { readFileSync, writeFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { newOtp } from './sasCredentials.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,4 +54,11 @@ function main() {
   displayQR(secret);
 }
 
-main();
+if (process.argv.includes('--sas')) {
+  const { secret, uri } = newOtp('AyGift:SuperAdmin');
+  console.log('Scannez ce QR code dans votre application d’authentification.');
+  qrcode.generate(uri, { small: true });
+  console.log(`SAS_ADMIN_TOTP_SECRET=${secret}`);
+} else {
+  main();
+}

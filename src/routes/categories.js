@@ -1,5 +1,4 @@
 import express from 'express';
-import { Category, Item, ItemBook } from '../dao/index.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { removeUnusedImage } from './itemImages.js';
 
@@ -7,6 +6,7 @@ const router = express.Router();
 
 // GET all categories
 router.get('/', async (req, res) => {
+  const { Category } = req.catalog;
   try {
     const categories = await Category.findAll();
     res.json(categories);
@@ -17,6 +17,7 @@ router.get('/', async (req, res) => {
 
 // GET single category
 router.get('/:id', async (req, res) => {
+  const { Category } = req.catalog;
   try {
     const category = await Category.findByPk(req.params.id);
     if (!category) {
@@ -30,6 +31,7 @@ router.get('/:id', async (req, res) => {
 
 // POST new category
 router.post('/', authenticateToken, async (req, res) => {
+  const { Category } = req.catalog;
   try {
     const category = await Category.create(req.body);
     res.status(201).json(category);
@@ -40,6 +42,7 @@ router.post('/', authenticateToken, async (req, res) => {
 
 // PUT update category
 router.put('/:id', authenticateToken, async (req, res) => {
+  const { Category } = req.catalog;
   try {
     const category = await Category.findByPk(req.params.id);
     if (!category) {
@@ -54,6 +57,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
 
 // DELETE category
 router.delete('/:id', authenticateToken, async (req, res) => {
+  const { Category, Item, ItemBook, images } = req.catalog;
   try {
     const category = await Category.findByPk(req.params.id);
     if (!category) {
@@ -66,7 +70,7 @@ router.delete('/:id', authenticateToken, async (req, res) => {
       // Remove bookings in a single query
       await ItemBook.destroy({ where: { item_id: itemIds } });
       await Item.destroy({ where: { category_id: category.id } });
-      await Promise.all(items.map(item => removeUnusedImage(item.image)));
+      await Promise.all(items.map(item => removeUnusedImage(images, Item, item.image)));
     }
     await category.destroy();
     res.status(204).send();

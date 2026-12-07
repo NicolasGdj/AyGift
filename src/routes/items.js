@@ -1,9 +1,7 @@
 import express from 'express';
-import { col, fn, Op, where as sqlWhere } from 'sequelize';
-import { Item, Category, ItemBook } from '../dao/index.js';
+import { col, fn, Op, Transaction, where as sqlWhere } from 'sequelize';
 import { readSiteSettings } from '../dao/siteSettings.js';
 import { maxFeaturedIds } from '../public/js/settings.js';
-import { fileURLToPath } from 'url';
 import path from 'path';
 import { promises as fs } from 'fs';
 import { randomUUID } from 'crypto';
@@ -11,18 +9,28 @@ import { authenticateToken } from '../middleware/auth.js';
 import { ownsBooking, readGuest } from '../middleware/guest.js';
 import { removeUnusedImage, storeCroppedImage } from './itemImages.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const IMAGES_DIR = path.join(__dirname, '..', 'public', 'images', 'uploads');
-
-async function ensureImagesDir() {
-  try { await fs.mkdir(IMAGES_DIR, { recursive: true }); } catch (_) {}
+function httpUrl(value) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
 }
 
-async function downloadImage(imageUrl) {
-  if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) return null;
+function validateTenantLinks(body, images) {
+  if (body.link && !httpUrl(body.link)) throw new Error('Le lien du produit doit utiliser HTTP ou HTTPS.');
+  if (body.image && !httpUrl(body.image) &&
+      !(typeof body.image === 'string' && body.image.startsWith(images.urlPrefix) &&
+        /^[\da-f-]{36}\.(?:jpg|png|webp)$/.test(body.image.slice(images.urlPrefix.length)))) {
+    throw new Error('L’image doit utiliser une URL HTTP ou HTTPS.');
+  }
+}
+
+async function downloadImage(req, imageUrl) {
+  if (typeof imageUrl !== 'string' || !/^https?:\/\//i.test(imageUrl)) return null;
+  // Tenant-controlled URLs are loaded by the browser, outside the server network.
+  if (req.tenant) return httpUrl(imageUrl);
+  const { directory, urlPrefix } = req.catalog.images;
   try {
-    await ensureImagesDir();
+    await fs.mkdir(directory, { recursive: true });
     const res = await fetch(imageUrl);
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
@@ -37,9 +45,9 @@ async function downloadImage(imageUrl) {
       if (match) extGuess = match[1];
     } catch (_) {}
     const fileName = `${randomUUID()}.${extGuess}`;
-    const filePath = path.join(IMAGES_DIR, fileName);
+    const filePath = path.join(directory, fileName);
     await fs.writeFile(filePath, Buffer.from(arrayBuf));
-    return `/images/uploads/${fileName}`;
+    return urlPrefix + fileName;
   } catch (e) {
     console.error('Image download failed:', e.message);
     return null;
@@ -48,7 +56,7 @@ async function downloadImage(imageUrl) {
 
 const router = express.Router();
 
-const bookings = { model: ItemBook, as: 'bookings', attributes: ['user'] };
+const bookingInclude = model => ({ model, as: 'bookings', attributes: ['user'] });
 
 function withBookingMetadata(item, guest) {
   const data = item.toJSON();
@@ -58,7 +66,7 @@ function withBookingMetadata(item, guest) {
   return data;
 }
 
-async function catalogFilters({ category_id, search, priceMin, priceMax }) {
+async function catalogFilters(Category, { category_id, search, priceMin, priceMax }) {
   const where = {};
   if (category_id) where.category_id = category_id;
   if (priceMin || priceMax) {
@@ -80,13 +88,14 @@ async function catalogFilters({ category_id, search, priceMin, priceMax }) {
 }
 
 router.get('/roulette', async (req, res, next) => {
+  const { Item, ItemBook, Category, SiteSettings } = req.catalog;
   try {
-    const { rouletteEnabled } = await readSiteSettings();
+    const { rouletteEnabled } = await readSiteSettings(SiteSettings);
     res.set('Cache-Control', 'no-store');
     if (!rouletteEnabled) return res.sendStatus(404);
-    const where = await catalogFilters(req.query);
+    const where = await catalogFilters(Category, req.query);
     where.owned = false;
-    const items = await Item.findAll({ attributes: ['id', 'name', 'image'], include: [bookings], where });
+    const items = await Item.findAll({ attributes: ['id', 'name', 'image'], include: [bookingInclude(ItemBook)], where });
     const guest = readGuest(req);
     res.json(items.map(item => withBookingMetadata(item, guest)));
   } catch (error) {
@@ -95,12 +104,13 @@ router.get('/roulette', async (req, res, next) => {
 });
 
 router.get('/featured', async (req, res, next) => {
+  const { Item, ItemBook, SiteSettings } = req.catalog;
   try {
-    const { featuredEnabled, featuredLimit, featuredIds } = await readSiteSettings();
+    const { featuredEnabled, featuredLimit, featuredIds } = await readSiteSettings(SiteSettings);
     if (!featuredEnabled || !featuredIds.length) return res.json([]);
     const items = await Item.findAll({
       where: { id: featuredIds, owned: false },
-      include: [bookings]
+      include: [bookingInclude(ItemBook)]
     });
     const byId = new Map(items.map(item => [item.id, item]));
     const featured = featuredIds.map(id => byId.get(id)).filter(Boolean).slice(0, featuredLimit);
@@ -113,9 +123,10 @@ router.get('/featured', async (req, res, next) => {
 
 // GET all items with pagination and filters
 router.get('/', async (req, res) => {
+  const { Item, ItemBook, Category } = req.catalog;
   try {
     const { offset = 0, limit = 20, owned, ids, recent } = req.query;
-    const where = await catalogFilters(req.query);
+    const where = await catalogFilters(Category, req.query);
     
     if (ids !== undefined) {
       if (typeof ids !== 'string' || !/^\d+(,\d+)*$/.test(ids)) return res.sendStatus(400);
@@ -134,7 +145,7 @@ router.get('/', async (req, res) => {
     
     const items = await Item.findAll({
       where,
-      include: [bookings],
+      include: [bookingInclude(ItemBook)],
       limit: parseInt(limit),
       offset: parseInt(offset),
       order: [['last_interest_date', 'DESC'], ['id', 'DESC']]
@@ -150,10 +161,11 @@ router.get('/', async (req, res) => {
 
 // GET single item
 router.get('/:id', async (req, res) => {
+  const { Item, ItemBook } = req.catalog;
   try {
     const guest = readGuest(req);
     const item = await Item.findByPk(req.params.id, {
-      include: [bookings]
+      include: [bookingInclude(ItemBook)]
     });
     if (!item) {
       return res.status(404).json({ error: 'Item not found' });
@@ -167,26 +179,29 @@ router.get('/:id', async (req, res) => {
 
 // POST new item
 router.post('/', authenticateToken, express.json({ limit: '4mb' }), async (req, res) => {
+  const { Item, images } = req.catalog;
   let uploaded;
   try {
     const { imageData, ...body } = req.body;
     if (imageData !== undefined) {
-      uploaded = await storeCroppedImage(imageData);
+      uploaded = await storeCroppedImage(images, imageData);
       body.image = uploaded;
     } else if (body.image) {
-      const localPath = await downloadImage(body.image);
+      const localPath = await downloadImage(req, body.image);
       if (localPath) body.image = uploaded = localPath;
     }
+    if (req.tenant) validateTenantLinks(body, images);
     const item = await Item.create(body);
     res.status(201).json(item);
   } catch (error) {
-    await removeUnusedImage(uploaded);
+    await removeUnusedImage(images, Item, uploaded);
     res.status(400).json({ error: error.message });
   }
 });
 
 // BULK create items (accepts single object or array)
 router.post('/bulk', authenticateToken, express.json(), async (req, res) => {
+  const { Item, Category, images } = req.catalog;
   try {
     const payload = req.body;
     const itemsInput = Array.isArray(payload) ? payload : [payload];
@@ -218,7 +233,7 @@ router.post('/bulk', authenticateToken, express.json(), async (req, res) => {
 
         let imagePath = null;
         if (raw.image) {
-          imagePath = await downloadImage(raw.image);
+          imagePath = await downloadImage(req, raw.image);
         }
 
         const toCreate = {
@@ -232,6 +247,7 @@ router.post('/bulk', authenticateToken, express.json(), async (req, res) => {
           last_interest_date: raw.last_interest_date || null
         };
 
+        if (req.tenant) validateTenantLinks(toCreate, images);
         const item = await Item.create(toCreate);
         created.push(item);
       } catch (e) {
@@ -245,8 +261,28 @@ router.post('/bulk', authenticateToken, express.json(), async (req, res) => {
   }
 });
 
+router.post('/:id/reactivate', authenticateToken, async (req, res, next) => {
+  const { sequelize, Item, ItemBook } = req.catalog;
+  try {
+    const found = await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+      const item = await Item.findByPk(req.params.id, { transaction });
+      if (!item) return false;
+      if (item.owned) {
+        await ItemBook.destroy({ where: { item_id: item.id }, transaction });
+        await item.update({ owned: false, last_interest_date: null }, { transaction });
+      }
+      return true;
+    });
+    if (!found) return res.status(404).json({ error: 'Article introuvable.' });
+    res.sendStatus(204);
+  } catch (error) {
+    next(error);
+  }
+});
+
 // PUT update item
 router.put('/:id', authenticateToken, express.json({ limit: '4mb' }), async (req, res) => {
+  const { Item, images } = req.catalog;
   let uploaded;
   try {
     const item = await Item.findByPk(req.params.id);
@@ -256,20 +292,22 @@ router.put('/:id', authenticateToken, express.json({ limit: '4mb' }), async (req
     const previousImage = item.image;
     const { imageData, ...body } = req.body;
     if (imageData !== undefined) {
-      uploaded = await storeCroppedImage(imageData);
+      uploaded = await storeCroppedImage(images, imageData);
       body.image = uploaded;
     }
+    if (req.tenant) validateTenantLinks(body, images);
     await item.update(body);
-    if (previousImage !== item.image) await removeUnusedImage(previousImage);
+    if (previousImage !== item.image) await removeUnusedImage(images, Item, previousImage);
     res.json(item);
   } catch (error) {
-    await removeUnusedImage(uploaded);
+    await removeUnusedImage(images, Item, uploaded);
     res.status(400).json({ error: error.message });
   }
 });
 
 // DELETE item
 router.delete('/:id', authenticateToken, async (req, res) => {
+  const { Item, ItemBook, images } = req.catalog;
   try {
     const item = await Item.findByPk(req.params.id);
     if (!item) {
@@ -278,7 +316,7 @@ router.delete('/:id', authenticateToken, async (req, res) => {
     // Delete bookings referencing this item first to satisfy FK constraints
     await ItemBook.destroy({ where: { item_id: item.id } });
     await item.destroy();
-    await removeUnusedImage(item.image);
+    await removeUnusedImage(images, Item, item.image);
     res.status(204).send();
   } catch (error) {
     res.status(500).json({ error: error.message });

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration · AyGift</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/vendor/vue.js"></script>
+  <script defer src="/js/sas-admin.js"></script>
+</head>
+<body>
+  <main id="sas-admin" class="welcome-screen" v-cloak>
+    <section class="welcome-content sas-admin-content">
+      <div class="brand">AyGift</div>
+      <h1>Administration</h1>
+      <form v-if="!token" class="welcome-copy" method="post" @submit.prevent="login">
+        <div class="input-group">
+          <label for="superadmin-code">Code SuperAdmin</label>
+          <input id="superadmin-code" name="code" type="password" class="otp-input" inputmode="numeric"
+            autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus>
+        </div>
+        <div class="welcome-actions">
+          <button type="submit" class="btn btn-primary" :disabled="busy">Se connecter</button>
+          <a href="/" class="btn back-btn">Retour</a>
+        </div>
+      </form>
+
+      <template v-else>
+        <div class="sas-account-heading">
+          <h2>Comptes</h2>
+          <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="logout">Se déconnecter</button>
+        </div>
+        <p v-if="accountsLoaded && !accounts.length">Aucun compte créé.</p>
+        <button v-if="!accountsLoaded" type="button" class="btn back-btn" :disabled="busy" @click="run(loadAccounts)">
+          Actualiser les comptes
+        </button>
+        <ul v-if="accounts.length" class="sas-account-list">
+          <li v-for="account in accounts" :key="account.slug">
+            <div class="sas-account-info">
+              <strong>{{ account.name }}</strong>
+              <a :href="'/' + account.slug">/{{ account.slug }}</a>
+              <span class="hint">{{ [account.hasPassword ? 'Mot de passe' : '', account.hasOtp ? 'OTP' : ''].filter(Boolean).join(' · ') }}</span>
+            </div>
+            <div class="welcome-actions">
+              <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="openCatalog(account)">Gérer la liste</button>
+              <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="edit(account)">Identifiants</button>
+            </div>
+          </li>
+        </ul>
+
+        <form class="welcome-copy sas-account-form" method="post" @submit.prevent="save">
+          <h2>{{ editing ? 'Identifiants de ' + editing.name : 'Créer un compte' }}</h2>
+          <template v-if="!editing">
+            <div class="input-group">
+              <label for="account-name">Nom affiché</label>
+              <input id="account-name" v-model.trim="name" maxlength="80" required>
+            </div>
+            <div class="input-group">
+              <label for="account-slug">Adresse de la page</label>
+              <input id="account-slug" v-model.trim="slug" placeholder="kevin" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="account-slug-help" required>
+              <p id="account-slug-help" class="hint">Lettres minuscules, chiffres et tirets. Exemple /kevin.</p>
+            </div>
+          </template>
+          <div class="input-group">
+            <label for="account-password">{{ editing ? 'Nouveau mot de passe' : 'Mot de passe' }}</label>
+            <input id="account-password" v-model="password" type="password" minlength="12" maxlength="256" autocomplete="new-password"
+              :required="!enableOtp" aria-describedby="account-password-help">
+            <p id="account-password-help" class="hint">12 caractères minimum. Vous pouvez aussi générer un code OTP.</p>
+          </div>
+          <label><input type="checkbox" v-model="enableOtp"> {{ editing ? 'Générer un nouveau QR code OTP' : 'Activer la connexion par OTP' }}</label>
+          <p v-if="editing" class="hint">La mise à jour déconnecte les sessions de ce compte.</p>
+          <div class="welcome-actions">
+            <button type="submit" class="btn btn-primary" :disabled="busy">{{ editing ? 'Enregistrer' : 'Créer le compte' }}</button>
+            <button v-if="editing" type="button" class="btn back-btn" :disabled="busy" @click="edit(null)">Annuler</button>
+          </div>
+        </form>
+        <p v-if="notice" role="status">{{ notice }}</p>
+        <section v-if="setup" class="welcome-copy sas-otp-setup">
+          <h2>QR code de {{ setup.name }}</h2>
+          <p>Téléchargez le QR code et transmettez-le en privé à la personne concernée.</p>
+          <img :src="setup.image" width="256" height="256" alt="QR code de configuration OTP">
+          <div class="welcome-actions">
+            <a class="btn btn-primary" :href="setup.image" :download="'aygift-' + setup.slug + '-otp.png'">Télécharger le QR code</a>
+            <button type="button" class="btn back-btn" @click="setup = null">Fermer</button>
+          </div>
+        </section>
+      </template>
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    </section>
+  </main>
+</body>
+</html>

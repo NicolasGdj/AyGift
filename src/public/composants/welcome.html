@@ -1,6 +1,6 @@
 <main v-if="showWelcome" class="welcome-screen">
   <section class="welcome-content">
-    <div class="brand">{{ settings.welcome.siteName }}</div>
+    <div class="brand"><span v-if="settings.appearance.monogram" class="brand-mark" aria-hidden="true">{{ settings.appearance.monogram }}</span>{{ settings.welcome.siteName }}</div>
     <div v-if="welcomeStep === 'choice'" class="welcome-copy">
       <h1>{{ settings.welcome.title || 'Les envies de ' + owner + '.' }}</h1>
       <p v-if="settings.welcome.description" class="welcome-description">{{ settings.welcome.description }}</p>
@@ -9,15 +9,24 @@
         <button type="button" class="btn back-btn" @click="selectOwner">{{ settings.welcome.adminButton }}</button>
       </div>
     </div>
-    <form v-else-if="welcomeStep === 'owner'" class="welcome-copy" action="/api/auth/login" method="post" @submit.prevent="login">
+    <form v-else-if="welcomeStep === 'owner'" class="welcome-copy" method="post" @submit.prevent="login">
       <h1>{{ settings.welcome.loginTitle }}</h1>
       <p v-if="settings.welcome.loginDescription" class="welcome-description">{{ settings.welcome.loginDescription }}</p>
+      <div v-if="isSasCatalog" class="input-group">
+        <label for="login-method">Mode de connexion</label>
+        <select id="login-method" v-model="loginMethod" :disabled="loginPending" @change="loginError = ''">
+          <option value="password">Mot de passe</option>
+          <option value="otp">Code à usage unique</option>
+        </select>
+      </div>
       <div class="input-group">
-        <label for="one-time-code">Code à usage unique</label>
-        <input id="one-time-code" name="one-time-code" class="otp-input" :type="otpFieldType" autocomplete="one-time-code"
+        <label for="one-time-code">{{ loginMethod === 'otp' ? 'Code à usage unique' : 'Mot de passe' }}</label>
+        <input v-if="loginMethod === 'otp'" key="otp" id="one-time-code" name="one-time-code" class="otp-input" :type="otpFieldType" autocomplete="one-time-code"
           inputmode="numeric" spellcheck="false" required autofocus
           aria-describedby="otp-help" :aria-invalid="!!loginError">
-        <p id="otp-help" class="hint">Saisissez le code à six chiffres de votre gestionnaire de mots de passe ou de votre application d’authentification.</p>
+        <input v-else key="password" id="one-time-code" name="one-time-code" type="password" autocomplete="current-password"
+          maxlength="256" required :aria-invalid="!!loginError">
+        <p v-if="loginMethod === 'otp'" id="otp-help" class="hint">Saisissez le code à six chiffres de votre gestionnaire de mots de passe ou de votre application d’authentification.</p>
       </div>
       <p v-if="loginError" class="error-text" role="alert">{{ loginError }}</p>
       <div class="welcome-actions">

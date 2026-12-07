@@ -1,4 +1,5 @@
 import { publicSiteSettings } from '../settings.js';
+import { apiFetch, delegatedSessionKey, sessionKey } from '../catalog-api.js';
 
 export const authMethods = {
   selectGuest() {
@@ -12,17 +13,23 @@ export const authMethods = {
     this.$nextTick(() => document.getElementById('one-time-code')?.focus());
   },
   async restoreSession() {
-    const token = localStorage.getItem('token');
-    if (!token) return;
     try {
-      const response = await fetch('/api/auth/verify', { headers: { Authorization: `Bearer ${token}` } });
-      if (response.status === 401 || response.status === 403) {
-        localStorage.removeItem('token');
-        return;
+      const stores = this.isSasCatalog ? [[sessionStorage, delegatedSessionKey], [localStorage, sessionKey]] : [[localStorage, sessionKey]];
+      for (const [storage, key] of stores) {
+        const token = storage.getItem(key);
+        if (!token) continue;
+        const response = await apiFetch('/api/auth/verify', { headers: { Authorization: `Bearer ${token}` } });
+        if (response.status === 401 || response.status === 403) {
+          storage.removeItem(key);
+          continue;
+        }
+        if (!response.ok) throw new Error('Session indisponible');
+        const { user } = await response.json();
+        if (user?.role === 'admin') {
+          await this.enterAdmin(token);
+          return;
+        }
       }
-      if (!response.ok) throw new Error('Session indisponible');
-      const { user } = await response.json();
-      if (user?.role === 'admin') await this.enterAdmin(token);
     } catch {
       this.showNotification('Impossible de vérifier la session administrateur.', 'error');
     }
@@ -46,19 +53,22 @@ export const authMethods = {
     this.loginPending = true;
     this.loginError = '';
     try {
-      const response = await fetch('/api/auth/login', {
+      const response = await apiFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password })
+        body: JSON.stringify({ password, method: this.loginMethod })
       });
       const data = await response.json();
       if (response.ok && data.success) {
-        localStorage.setItem('token', data.token);
+        localStorage.setItem(sessionKey, data.token);
         await this.enterAdmin(data.token);
       } else if (response.status === 429) {
         this.loginError = 'Trop de tentatives. Réessayez dans quelques minutes.';
+      } else if (response.status === 401) {
+        if (this.loginMethod === 'password') this.loginError = 'Mot de passe invalide.';
+        else this.loginError = this.isSasCatalog ? 'Code invalide, expiré ou déjà utilisé.' : 'Code invalide ou expiré.';
       } else {
-        this.loginError = response.status === 401 ? 'Code invalide ou expiré.' : 'Connexion indisponible.';
+        this.loginError = 'Connexion indisponible.';
       }
     } catch {
       this.loginError = 'Connexion indisponible.';
@@ -71,7 +81,7 @@ export const authMethods = {
     this.guestPending = true;
     this.guestError = '';
     try {
-      const response = await fetch('/api/bookings/session', {
+      const response = await apiFetch('/api/bookings/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: this.guestName })
@@ -94,7 +104,8 @@ export const authMethods = {
     }
   },
   logout() {
-    localStorage.removeItem('token');
+    localStorage.removeItem(sessionKey);
+    if (this.isSasCatalog) sessionStorage.removeItem(delegatedSessionKey);
     this.token = null;
     this.isAdmin = false;
     this.userName = '';
@@ -110,6 +121,9 @@ export const authMethods = {
     this.notifications = [];
     this.featuredItems = [];
     this.recentItems = [];
+    this.profileItems = {};
+    this.profilePicker = null;
+    this.profileRequest++;
     this.resetRoulette();
     this.closeItemForm();
     this.closeCategoryForm();

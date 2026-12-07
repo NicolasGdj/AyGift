@@ -62,6 +62,7 @@ function loadSecret() {
 }
 
 router.post('/login', async (req, res) => {
+  if (req.tenant) return res.sendStatus(404);
   try {
     const ip = req.ip || req.connection.remoteAddress;
     if (isRateLimited(ip)) {
@@ -114,7 +115,7 @@ router.get('/verify', async (req, res) => {
       return res.status(401).json({ error: 'No token provided' });
     }
     
-    const decoded = verifyToken(token);
+    const decoded = verifyToken(token, req.tenant);
     res.json({ valid: true, user: decoded });
   } catch (error) {
     res.status(401).json({ valid: false, error: 'Invalid token' });

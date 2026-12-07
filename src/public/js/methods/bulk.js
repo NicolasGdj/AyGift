@@ -1,3 +1,4 @@
+import { apiFetch } from '../catalog-api.js';
 export const bulkMethods = {
   openBulkImport() { this.showBulkImport = true; this.bulkImportResult = null; this.bulkJson = ''; },
   closeBulkImport() { this.showBulkImport = false; },
@@ -8,7 +9,7 @@ export const bulkMethods = {
     try {
       const headers = { 'Content-Type': 'application/json' };
       if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
-      const response = await fetch('/api/items/bulk', { method: 'POST', headers, body: JSON.stringify(parsed) });
+      const response = await apiFetch('/api/items/bulk', { method: 'POST', headers, body: JSON.stringify(parsed) });
       const data = await response.json();
       if (response.ok || response.status === 207) {
         this.bulkImportResult = data;

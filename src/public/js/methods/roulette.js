@@ -1,3 +1,4 @@
+import { apiFetch } from '../catalog-api.js';
 function pick(items) {
   return items[Math.floor(Math.random() * items.length)];
 }
@@ -43,7 +44,7 @@ export const rouletteMethods = {
     const version = this.rouletteVersion;
     this.rouletteLoading = true;
     try {
-      const response = await fetch(`/api/items/roulette?${this.catalogParams()}`, { headers: this.guestHeaders(), cache: 'no-store' });
+      const response = await apiFetch(`/api/items/roulette?${this.catalogParams()}`, { headers: this.guestHeaders(), cache: 'no-store' });
       if (!response.ok) throw new Error('Roulette indisponible');
       const items = await response.json();
       if (version !== this.rouletteVersion) return;
@@ -113,7 +114,7 @@ export const rouletteMethods = {
     const version = this.rouletteVersion;
     this.rouletteOpening = true;
     try {
-      const response = await fetch(`/api/items/${result.id}`, { headers: this.guestHeaders(), cache: 'no-store' });
+      const response = await apiFetch(`/api/items/${result.id}`, { headers: this.guestHeaders(), cache: 'no-store' });
       if (!response.ok) throw new Error('Article indisponible');
       const item = await response.json();
       if (item.owned) throw new Error('Article indisponible');

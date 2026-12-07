@@ -128,7 +128,9 @@
         <button type="button" class="btn btn-primary btn-small" @click="editItem(selectedItem)">Modifier</button>
         <button type="button" class="btn back-btn btn-small" @click="editItem(selectedItem, true)">Dupliquer</button>
         <button v-if="!selectedItem.owned" type="button" class="btn back-btn btn-small" @click="renewInterest(selectedItem)">Renouveler l’envie</button>
-        <button type="button" class="btn back-btn btn-small" @click="toggleOwned(selectedItem)">{{ selectedItem.owned ? 'Remettre dans les idées cadeaux' : 'Marquer comme possédé' }}</button>
+        <button v-if="selectedItem.owned" type="button" class="btn back-btn btn-small" :disabled="!!pendingReactivations[selectedItem.id]"
+          @click="reactivateItem(selectedItem)">J’en veux encore !</button>
+        <button v-else type="button" class="btn back-btn btn-small" @click="markOwned(selectedItem)">Marquer comme possédé</button>
         <button type="button" class="btn back-btn btn-small" @click="resetAllBookings(selectedItem)">Effacer les réservations de cet article</button>
         <button type="button" class="btn btn-danger btn-small" @click="deleteItem(selectedItem)">Supprimer l’article</button>
       </template>

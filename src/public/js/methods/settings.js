@@ -1,4 +1,6 @@
+import { apiFetch } from '../catalog-api.js';
 import { defaultSettings, maxFeaturedIds, publicSiteSettings } from '../settings.js';
+import { themeStyles } from '../themes.js';
 
 export function orderedCategories(categories, order) {
   const positions = new Map(order.map((id, index) => [id, index]));
@@ -16,37 +18,23 @@ function move(values, index, step) {
   return result;
 }
 
-function contrastingText(color) {
-  const channels = color.slice(1).match(/../g).map(channel => parseInt(channel, 16) / 255);
-  const [r, g, b] = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance > 0.179 ? '#000000' : '#ffffff';
-}
-
-function themeStyles(colors) {
-  return {
-    '--accent': colors.accent,
-    '--background': colors.background,
-    '--surface': colors.surface,
-    '--text': colors.text,
-    '--on-accent': contrastingText(colors.accent),
-    '--reservation': colors.reservation,
-    '--on-reservation': contrastingText(colors.reservation)
-  };
-}
-
 export const settingsMethods = {
   themeStyles,
   applySettings(settings) {
-    this.settings = { ...defaultSettings, ...settings, colors: { ...defaultSettings.colors, ...settings.colors } };
-    document.title = `AyGift - ${this.owner}`;
+    this.settings = {
+      ...defaultSettings, ...settings,
+      colors: { ...defaultSettings.colors, ...settings.colors },
+      appearance: { ...defaultSettings.appearance, ...settings.appearance }
+    };
+    document.title = `${this.settings.welcome.siteName} - ${this.owner}`;
     this.draft = JSON.parse(JSON.stringify(this.settings));
-    for (const [name, value] of Object.entries(themeStyles(this.settings.colors))) {
+    this.profilePicker = null;
+    for (const [name, value] of Object.entries(themeStyles(this.settings.colors, this.settings.appearance))) {
       document.documentElement.style.setProperty(name, value);
     }
   },
   async loadSettings(token) {
-    const response = await fetch(token ? '/api/config/admin' : '/api/config', {
+    const response = await apiFetch(token ? '/api/config/admin' : '/api/config', {
       cache: 'no-store',
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
@@ -61,7 +49,7 @@ export const settingsMethods = {
     this.savingSettings = true;
     const submitted = JSON.stringify(this.draft);
     try {
-      const response = await fetch('/api/config', {
+      const response = await apiFetch('/api/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
         body: submitted
@@ -79,7 +67,12 @@ export const settingsMethods = {
       this.savingSettings = false;
     }
   },
-  resetColors() { this.draft.colors = { ...defaultSettings.colors }; },
+  selectPalette(palette) { this.draft.colors = { ...palette.colors }; },
+  resetAppearance() {
+    this.draft.colors = { ...defaultSettings.colors };
+    for (const key of Object.keys(this.styleOptions)) this.draft.appearance[key] = defaultSettings.appearance[key];
+    this.draft.catalogLayout = defaultSettings.catalogLayout;
+  },
   moveCategory(index, step) {
     this.draft.categoryOrder = move(this.draftCategories.map(category => category.id), index, step);
   },
@@ -101,7 +94,7 @@ export const settingsMethods = {
     if (!ids.length) return;
     try {
       const params = new URLSearchParams({ ids: ids.join(','), limit: ids.length });
-      const response = await fetch(`/api/items?${params}`);
+      const response = await apiFetch(`/api/items?${params}`);
       if (!response.ok) throw new Error('Sélection indisponible');
       const items = await response.json();
       for (const id of ids) delete this.featuredChoices[id];
@@ -114,6 +107,7 @@ export const settingsMethods = {
     if (this.adminView === view) return;
     this.resetRoulette();
     this.adminView = view;
+    this.profilePicker = null;
     this.guestView = 'home';
     this.filtersOpen = false;
     if (!this.activeFilters) this.queueCatalog(0);
@@ -123,14 +117,10 @@ export const settingsMethods = {
     this.priceMax = '';
     if (view === 'preview') this.loadGuestHighlights();
     if (view === 'featured') this.loadFeaturedChoices();
+    if (view === 'profile') this.loadProfileItems(this.draft.profileCategories);
   },
-  addSize() {
-    if (this.draft.sizes.length < this.preferenceLimit) this.draft.sizes.push({ label: '', value: '' });
-  },
-  addFavoriteColor() {
-    if (this.draft.favoriteColors.length < this.preferenceLimit) {
-      this.draft.favoriteColors.push({ label: '', hex: this.draft.colors.accent });
-    }
+  moveProfileEntry(entries, index, step) {
+    entries.splice(0, entries.length, ...move(entries, index, step));
   },
   addAvoidGroup() {
     if (this.draft.avoidGroups.length < this.preferenceLimit) {

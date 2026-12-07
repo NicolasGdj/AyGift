@@ -1,17 +1,20 @@
-import sequelize from './db.js';
-import Category from './category.js';
-import Item from './item.js';
-import ItemBook from './itemBook.js';
+import { openDatabase } from './db.js';
+import { defineCategory } from './category.js';
+import { defineItem } from './item.js';
+import { defineItemBook } from './itemBook.js';
+import { defineSiteSettings } from './siteSettings.js';
 
-const syncDatabase = async () => {
+export async function openCatalog(storage) {
+  const sequelize = openDatabase(storage);
   try {
-    await sequelize.authenticate();
-    console.log('Database connection established successfully.');
+    const Category = defineCategory(sequelize);
+    const Item = defineItem(sequelize, Category);
+    const ItemBook = defineItemBook(sequelize, Item);
+    const SiteSettings = defineSiteSettings(sequelize);
     await sequelize.sync({ alter: false });
-    console.log('Database synchronized.');
+    return { sequelize, Category, Item, ItemBook, SiteSettings };
   } catch (error) {
-    console.error('Unable to connect to the database:', error);
+    await sequelize.close();
+    throw error;
   }
-};
-
-export { sequelize, Category, Item, ItemBook, syncDatabase };
+}
