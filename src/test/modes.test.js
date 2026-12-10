@@ -10,14 +10,15 @@ import { randomBytes } from 'node:crypto';
 import speakeasy from 'speakeasy';
 import { openDatabase } from '../dao/db.js';
 import { resolveSuperAdminOtpSecret } from '../otpSecretFile.js';
+import { hashPassword } from '../sasCredentials.js';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const initialPassword = 'catalogue-initial';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0EsAAAAASUVORK5CYII=';
 
-async function startServer(t, config) {
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: source,
+async function startServer(t, config, cwd = source) {
+  const child = spawn(process.execPath, [path.join(source, 'server.js')], {
+    cwd,
     env: { ...process.env, APP_MODE: '', NODE_ENV: 'development', PORT: '0', ...config },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -54,6 +55,97 @@ async function startServer(t, config) {
 
 const otp = (secret, time = Math.floor(Date.now() / 1000)) =>
   speakeasy.totp({ secret, encoding: 'base32', time });
+
+test('development initializes a complete demo and preserves edits when restarted', { timeout: 20000 }, async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-demo-test-'));
+  const config = { DATABASE_PATH: '', OWNER: '' };
+  const request = await startServer(t, config, folder);
+  const { data: { owner, settings } } = await request('/api/config');
+  assert.equal(owner, 'Nicolas');
+  assert.equal(settings.rouletteEnabled, true);
+  assert.deepEqual(settings.roulette, { style: 'classic', speed: 'normal', buttonLabel: '', unreservedOnly: false });
+  assert.equal(settings.avoidEnabled, true);
+  assert.equal(settings.recentEnabled, true);
+  assert.equal(settings.featuredLayout, 'podium');
+  assert.deepEqual(settings.profileCategories.flatMap(({ blocks }) => blocks.map(({ type }) => type)), ['text', 'carousel', 'colors', 'table']);
+  const { data: featured } = await request('/api/items/featured');
+  assert.equal(featured.length, 3);
+  assert(featured.every(item => item.image));
+  assert.equal((await request(featured[0].image)).headers.get('content-type'), 'image/jpeg');
+  assert.equal((await request('/api/items?owned=true')).data.length, 3);
+  assert.equal((await request('/api/items?recent=true')).data.length, 7);
+  const { data: { token: guest } } = await request('/api/bookings/session', { method: 'POST', body: { name: 'Camille Martin' } });
+  assert.equal((await request(`/api/items/${featured[1].id}`, { guest })).data.user_interested, true);
+  const { data: { token } } = await request('/api/auth/login', { method: 'POST', body: { password: '000000' } });
+  assert.equal((await request('/api/categories', { method: 'POST', token, body: { name: 'Créée en démo' } })).status, 201);
+
+  const { data: { settings: current } } = await request('/api/config/admin', { token });
+  const save = body => request('/api/config', { method: 'PUT', token, body });
+  assert.equal((await save({ ...current, roulette: { speed: 'invalid' } })).status, 400);
+  assert.equal((await save({ ...current, roulette: { unreservedOnly: 'true' } })).status, 400);
+  const roulette = { style: 'spotlight', speed: 'quick', buttonLabel: 'Tirer une idée', unreservedOnly: true };
+  assert.equal((await save({ ...current, roulette })).status, 200);
+  const draw = await request('/api/items/roulette');
+  assert.equal(draw.status, 200);
+  assert(draw.data.length > 0 && draw.data.every(item => item.booking_count === 0));
+  assert(!draw.data.some(item => item.id === featured[0].id));
+  const ranges = await request('/api/items/price-range?roulette=true');
+  assert.equal(ranges.status, 200);
+  assert(!ranges.data.some(entry => entry.price === 89));
+  assert((await request('/api/items/price-range')).data.some(entry => entry.price === 89));
+
+  const restarted = await startServer(t, config, folder);
+  assert.equal((await restarted('/api/categories')).data.length, 4);
+  assert.equal((await restarted('/api/items/featured')).data.length, 3);
+  assert.deepEqual((await restarted('/api/config')).data.settings.roulette, roulette);
+
+  const production = await startServer(t, { ...config, NODE_ENV: 'production' }, folder);
+  assert.deepEqual((await production('/api/categories')).data, []);
+  assert.notEqual((await production('/api/auth/login', { method: 'POST', body: { password: '000000' } })).status, 200);
+  t.after(() => rm(folder, { recursive: true, force: true }));
+});
+
+test('local SAS development includes a demo catalog and owner sign-in', { timeout: 20000 }, async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-sas-demo-test-'));
+  const config = {
+    APP_MODE: 'sas', SAS_DATA_DIR: '', SAS_JWT_SECRET: '', SAS_ADMIN_TOTP_SECRET: '', SAS_TRUST_PROXY: ''
+  };
+  const request = await startServer(t, config, folder);
+  assert.match((await request('/')).data, /href="\/demo"/);
+  const admin = await request('/api/sas/login', { method: 'POST', body: { code: '000000' } });
+  assert.equal(admin.status, 200);
+  const login = (api, password) => api('/demo/api/auth/login', {
+    method: 'POST', body: { method: 'password', password }
+  });
+  assert.equal((await login(request, '000000')).status, 401);
+  const { status, data: { token, credentials } } = await login(request, '00000000');
+  assert.equal(status, 200);
+  assert.equal(credentials.hasPassword, true);
+  const { data: [item] } = await request('/demo/api/items/featured');
+  assert.equal((await request(item.image)).status, 200);
+  assert.equal((await request(`/demo/api/items/${item.id}`, {
+    method: 'PUT', token, body: { image: item.image, name: 'Appareil photo instantané modifié' }
+  })).status, 200);
+  const reset = password => request('/api/sas/accounts/demo/credentials', {
+    method: 'PUT', token: admin.data.token, body: { password, code: '000000' }
+  });
+  assert.equal((await reset('Sept123')).status, 400);
+  assert.equal((await reset('Reset123')).status, 200);
+  assert.equal((await login(request, 'Reset123')).status, 200);
+
+  const database = openDatabase(path.join(folder, 'data', 'demo', 'sas', 'accounts.sqlite'));
+  try {
+    await database.query("UPDATE accounts SET passwordHash = ? WHERE slug = 'demo'", {
+      replacements: [await hashPassword('000000')]
+    });
+  } finally {
+    await database.close();
+  }
+  const restarted = await startServer(t, config, folder);
+  assert.equal((await login(restarted, '00000000')).status, 200);
+  assert.equal((await restarted(`/demo/api/items/${item.id}`)).data.name, 'Appareil photo instantané modifié');
+  t.after(() => rm(folder, { recursive: true, force: true }));
+});
 
 test('SAS uses the existing 2FA file when the SuperAdmin secret is unset', async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'aygift-sas-otp-test-'));
@@ -111,7 +203,7 @@ test('default Standalone reads and writes an existing database', { timeout: 2000
     "INSERT INTO categories (id, name, createdAt, updatedAt) VALUES (9, 'Livres', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
     "INSERT INTO items (id, category_id, name, image, createdAt, updatedAt) VALUES (15, 9, 'Article existant', '/images/uploads/photo.png', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
     "INSERT INTO item_books VALUES (15, 'Alex', CURRENT_TIMESTAMP)",
-    `INSERT INTO site_settings VALUES (1, '{"welcome":{"siteName":"AyGift historique"},"sizes":[{"label":"Chaussures","value":"42 EU"}],"favoriteColors":[{"label":"Bleu nuit","hex":"#101f40"}]}')`
+    `INSERT INTO site_settings VALUES (1, '{"welcome":{"siteName":"AyGift historique"},"sizes":[{"label":"Chaussures","value":"42 EU"}],"favoriteColors":[{"label":"Bleu nuit","hex":"#101f40"}],"avoidEnabled":true,"avoidGroups":[{"title":"Parfums","description":"Préférer les produits sans parfum.","examples":"Bougies"}]}')`
   ];
   for (const sql of legacySchema) await legacy.query(sql);
   await legacy.close();
@@ -123,7 +215,14 @@ test('default Standalone reads and writes an existing database', { timeout: 2000
   assert.equal(config.data.owner, 'Propriétaire historique');
   assert.equal(config.data.settings.welcome.siteName, 'AyGift historique');
   assert.equal(config.data.settings.appearance.typography, 'modern');
+  assert.equal(config.data.settings.roulette.speed, 'normal');
+  assert.equal(config.data.settings.appearance.sectionAlignment, 'center');
+  assert.equal(config.data.settings.appearance.navigation, 'pills');
+  assert.equal(config.data.settings.categoryLayout, 'bar');
+  assert.equal(config.data.settings.colors.accent, '#713c58');
   assert.equal(config.data.settings.recentEnabled, true);
+  const legacyAvoidGroup = { title: 'Parfums', description: 'Préférer les produits sans parfum.', examples: 'Bougies' };
+  assert.deepEqual(config.data.settings.avoidGroups, [legacyAvoidGroup]);
   assert.deepEqual(config.data.settings.profileCategories, [
     { title: 'Mes tailles', intro: '', blocks: [
       { type: 'table', headers: ['Vêtement ou accessoire', 'Taille'], rows: [{ label: 'Chaussures', value: '42 EU' }] }
@@ -139,13 +238,20 @@ test('default Standalone reads and writes an existing database', { timeout: 2000
   assert.equal((await request('/api/items/15', { method: 'PUT', token, body: { name: 'Toujours modifiable' } })).status, 200);
   assert.equal((await request('/api/items/15')).data.name, 'Toujours modifiable');
   assert.equal((await request('/api/sas/accounts', { token })).status, 404);
+  assert.equal((await request('/api/items/roulette')).status, 404);
+  assert.equal((await request('/api/items/roulette?preview=true')).status, 401);
+  assert.equal((await request('/api/items/price-range?roulette=true&preview=true')).status, 401);
+  const previewDraw = await request('/api/items/roulette?preview=true', { token });
+  assert.equal(previewDraw.status, 200);
+  assert.deepEqual(previewDraw.data.map(entry => entry.id), [15]);
+  assert.deepEqual((await request('/api/items/roulette?preview=true&unreservedOnly=true', { token })).data, []);
 
   const { data: { settings } } = await request('/api/config/admin', { token });
   settings.guestTabTitles = { profile: 'Mon profil' };
   settings.guestTabIntros = { profile: ' Mes préférences en quelques mots. ' };
   settings.adminTabTitles = { profile: 'Éditer mon profil' };
   settings.appearance = {
-    ...settings.appearance, typography: 'serif', navigation: 'underline', photos: 'portrait',
+    ...settings.appearance, typography: 'serif', navigation: 'underline', photos: 'portrait', sectionAlignment: 'left',
     monogram: ' AL ', footer: ' Merci de penser à moi ! ', showGreeting: false
   };
   settings.recentEnabled = false;
@@ -155,10 +261,19 @@ test('default Standalone reads and writes an existing database', { timeout: 2000
     intro: 'Ces produits me sont toujours utiles.',
     blocks: [{ type: 'carousel', title: 'Mes favoris', itemIds: [15] }]
   }];
+  settings.avoidGroups.push({
+    title: 'Autres préférences', description: '', examples: '', blocks: [
+      { type: 'text', text: 'Des exemples de cadeaux à éviter.' },
+      { type: 'colors', colors: [{ label: 'Orange', hex: '#e47938' }] },
+      { type: 'carousel', title: 'Quelques exemples', itemIds: [15] },
+      { type: 'table', headers: ['Article', 'Préférence'], rows: [{ label: 'Café', value: 'Décaféiné' }] }
+    ]
+  });
   const save = { method: 'PUT', token, body: settings };
   assert.equal((await request('/api/config', save)).status, 200);
   const published = (await request('/api/config')).data.settings;
   assert.deepEqual(published.profileCategories, settings.profileCategories);
+  assert.deepEqual(published.avoidGroups, [legacyAvoidGroup, settings.avoidGroups[1]]);
   assert.deepEqual(published.guestTabTitles, settings.guestTabTitles);
   assert.deepEqual(published.guestTabIntros, { profile: 'Mes préférences en quelques mots.' });
   assert.deepEqual(published.appearance, { ...settings.appearance, monogram: 'AL', footer: 'Merci de penser à moi !' });
@@ -172,6 +287,12 @@ test('default Standalone reads and writes an existing database', { timeout: 2000
   assert.equal((await request('/api/config', { ...save, body: {
     ...settings, profileCategories: [{ title: 'Invalide', intro: '', blocks: [{ type: 'carousel', title: '', itemIds: ['15'] }] }]
   } })).status, 400);
+  assert.equal((await request('/api/config', { ...save, body: {
+    ...settings, avoidGroups: [{ ...legacyAvoidGroup, blocks: [{ type: 'colors', colors: [{ label: 'Orange', hex: 'orange' }] }] }]
+  } })).status, 400);
+  assert.equal((await request('/api/config', { ...save, body: { ...settings, avoidEnabled: false } })).status, 200);
+  assert.equal((await request('/api/config')).data.settings.avoidGroups, undefined);
+  assert.deepEqual((await request('/api/config/admin', { token })).data.settings.avoidGroups, settings.avoidGroups);
 
   assert.equal((await request('/api/items/15', {
     method: 'PUT', token, body: { owned: true, last_interest_date: '2025-01-01T12:00:00Z' }
@@ -190,6 +311,28 @@ test('default Standalone reads and writes an existing database', { timeout: 2000
   assert.equal((await request('/api/bookings', { method: 'POST', guest, body: { item_id: 15, interested: true } })).status, 200);
   assert.equal((await request('/api/items/15/reactivate', reactivate)).status, 204);
   assert.equal((await request('/api/items/15')).data.booking_count, 1);
+
+  for (const [name, price] of [['Cadeau [Été]', 0], ['Cadeau moyen', 12.5], ['Cadeau grand', 30]]) {
+    assert.equal((await request('/api/items', { method: 'POST', token, body: { name, price, category_id: 9 } })).status, 201);
+  }
+  const ascending = await request('/api/items?owned=false&category_id=9&priceSort=asc&limit=2&offset=1');
+  assert.equal(ascending.status, 200);
+  assert.deepEqual(ascending.data.map(result => result.name), ['Cadeau moyen', 'Cadeau grand']);
+  const descending = await request('/api/items?category_id=9&priceSort=desc');
+  assert.equal(descending.status, 200);
+  assert.deepEqual(descending.data.map(result => result.name), ['Cadeau grand', 'Cadeau moyen', 'Cadeau [Été]', 'Toujours modifiable']);
+  const search = await request('/api/items?search=' + encodeURIComponent('[ete]'));
+  assert.equal(search.status, 200);
+  assert.deepEqual(search.data.map(result => result.name), ['Cadeau [Été]']);
+  const prices = await request('/api/items/price-range?category_id=9&search=cadeau&priceMin=20');
+  assert.equal(prices.status, 200);
+  assert.deepEqual(prices.data, [{ price: 0, count: 1 }, { price: 12.5, count: 1 }, { price: 30, count: 1 }]);
+  assert.equal((await request('/api/items', { method: 'POST', token, body: {
+    name: 'Cadeau à la maison', price: 12.5, category_id: 9
+  } })).status, 201);
+  const repeatedPrice = await request('/api/items/price-range?category_id=9&owned=false');
+  assert.deepEqual(repeatedPrice.data, [{ price: 0, count: 1 }, { price: 12.5, count: 2 }, { price: 30, count: 1 }]);
+  assert.deepEqual((await request('/api/items/price-range?category_id=9&owned=true')).data, []);
 });
 
 test('SAS isolates catalogs, images, guest sessions and administrator sessions', { timeout: 30000 }, async t => {
@@ -391,7 +534,9 @@ test('SAS requires the owner and their own current credential for every credenti
     method: 'POST', token: admin.data.token, body: { slug, name: slug, ...credentials }
   });
   const otherPassword = 'catalogue-voisin';
-  const replacement = 'catalogue-nouveau';
+  const replacement = 'Nouveau8';
+  assert.equal((await create('too-short', { password: 'Sept123' })).status, 400);
+  assert.equal((await create('eight-char', { password: 'Compte08' })).status, 201);
   assert.equal((await create('owner', { password: initialPassword })).status, 201);
   assert.equal((await create('other', { password: otherPassword })).status, 201);
   assert.equal((await create('otp-only', { enableOtp: true })).status, 201);
@@ -415,6 +560,7 @@ test('SAS requires the owner and their own current credential for every credenti
   assert.equal((await change('owner', ownerToken, proposed)).status, 422);
   assert.equal((await change('owner', ownerToken, { ...proposed, currentPassword: otherPassword })).status, 422);
   assert.equal((await change('owner', ownerToken, { enableOtp: true })).status, 422);
+  assert.equal((await change('owner', ownerToken, { password: 'Sept123', currentPassword: initialPassword })).status, 400);
   assert.equal((await login('owner', 'password', replacement)).status, 401);
 
   const results = await Promise.all([

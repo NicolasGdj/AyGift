@@ -9,6 +9,7 @@ export const guestTabLabels = {
 };
 
 export const adminTabLabels = {
+  pages: 'Pages',
   articles: 'Articles',
   owned: 'Déjà possédés',
   categories: 'Catégories',
@@ -16,19 +17,28 @@ export const adminTabLabels = {
   profile: 'En savoir plus sur moi',
   avoid: 'Pas pour moi',
   welcome: 'Page de connexion',
-  appearance: 'Apparence',
+  appearance: 'Personnalisation',
+  roulette: 'Roulette',
   preview: 'Aperçu invité'
 };
+
+export const rouletteStyles = { classic: 'Carrousel', spotlight: 'Sous les projecteurs' };
+export const rouletteSpeeds = {
+  quick: { label: 'Rapide', duration: 2200, tiles: 20 },
+  normal: { label: 'Équilibrée', duration: 3800, tiles: 32 },
+  slow: { label: 'Suspense', duration: 5200, tiles: 44 }
+};
+export const maxRouletteButtonLength = 48;
 
 export const defaultSettings = {
   colors: palettes[0].colors,
   appearance: {
     typography: 'modern', corners: 'soft', density: 'balanced', width: 'standard',
-    navigation: 'pills', header: 'plain', cards: 'outline', photos: 'landscape',
+    navigation: 'underline', header: 'plain', cards: 'outline', photos: 'landscape', sectionAlignment: 'center',
     monogram: '', footer: '', showGreeting: true
   },
   categoryOrder: [],
-  categoryLayout: 'bar',
+  categoryLayout: 'sidebar',
   categoryItemsLayout: 'carousel',
   catalogLayout: 'grid',
   featuredEnabled: false,
@@ -49,6 +59,7 @@ export const defaultSettings = {
   avoidIntro: '',
   avoidGroups: [],
   rouletteEnabled: false,
+  roulette: { style: 'classic', speed: 'normal', buttonLabel: '', unreservedOnly: false },
   welcome: {
     siteName: 'AyGift',
     ownerName: '',

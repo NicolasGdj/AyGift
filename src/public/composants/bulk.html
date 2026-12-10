@@ -1,14 +1,35 @@
 <dialog v-if="showBulkImport" v-modal class="modal bulk-modal" aria-labelledby="bulk-title" closedby="any" @cancel.prevent="closeBulkImport">
   <form class="modal-form" @submit.prevent="submitBulkJson">
-    <h2 id="bulk-title">Importer des articles en JSON</h2>
+    <div class="dialog-heading">
+      <h2 id="bulk-title" tabindex="-1" autofocus>Importer des articles en JSON</h2>
+      <button type="button" class="btn back-btn icon-button" aria-label="Fermer" @click="closeBulkImport"><ui-icon name="close"></ui-icon></button>
+    </div>
+    <details class="editor-options bulk-guide">
+      <summary>Structure des articles</summary>
+      <p class="hint">Collez un article ou une liste d’articles au format JSON.</p>
+      <dl class="bulk-fields">
+        <dt><code>name</code></dt><dd>Nom de l’article, obligatoire.</dd>
+        <dt><code>category_id</code> ou <code>category_name</code></dt><dd>Identifiant numérique d’une catégorie existante, ou son nom. Un nouveau nom crée la catégorie.</dd>
+        <dt><code>category_description</code></dt><dd>Description de la catégorie si elle est créée.</dd>
+        <dt><code>description</code></dt><dd>Description de l’article.</dd>
+        <dt><code>price</code></dt><dd>Prix en euros, en nombre (par exemple 18.5).</dd>
+        <dt><code>link</code>, <code>image</code></dt><dd>Adresses HTTP ou HTTPS du produit et de la photo.</dd>
+        <dt><code>owned</code></dt><dd><code>true</code> si l’article est déjà possédé, <code>false</code> sinon.</dd>
+        <dt><code>last_interest_date</code></dt><dd>Date de renouvellement de l’envie au format ISO 8601.</dd>
+      </dl>
+      <pre ref="bulkExample" tabindex="0" aria-label="Modèle JSON"><code>{{ bulkExampleJson }}</code></pre>
+      <div class="actions">
+        <button type="button" class="btn back-btn" @click="copyBulkExample"><ui-icon name="copy"></ui-icon> Copier le modèle</button>
+        <button v-if="!bulkJson.trim()" type="button" class="btn back-btn" @click="fillBulkExample">Insérer dans le champ</button>
+      </div>
+      <p v-if="bulkCopyStatus" class="hint" role="status">{{ bulkCopyStatus }}</p>
+    </details>
     <div class="input-group">
       <label for="bulk-json">JSON</label>
-      <textarea id="bulk-json" v-model="bulkJson" required autofocus></textarea>
+      <textarea id="bulk-json" ref="bulkInput" v-model="bulkJson" spellcheck="false" autocapitalize="off" required></textarea>
     </div>
     <div class="modal-buttons">
-      <button type="button" class="btn back-btn" @click="fillBulkExample">Voir un exemple</button>
       <button type="submit" class="btn btn-primary">Importer</button>
-      <button type="button" class="btn back-btn" @click="closeBulkImport">Fermer</button>
     </div>
     <div v-if="bulkImportResult" class="bulk-results" aria-live="polite">
       <p>{{ bulkImportResult.created.length }} article(s) créé(s)</p>

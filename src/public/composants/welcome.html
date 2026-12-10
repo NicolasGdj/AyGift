@@ -1,15 +1,17 @@
-<main v-if="showWelcome" class="welcome-screen">
+<main v-if="showWelcome" class="welcome-screen catalog-welcome">
   <section class="welcome-content">
-    <div class="brand"><span v-if="settings.appearance.monogram" class="brand-mark" aria-hidden="true">{{ settings.appearance.monogram }}</span>{{ settings.welcome.siteName }}</div>
-    <div v-if="welcomeStep === 'choice'" class="welcome-copy">
-      <h1>{{ settings.welcome.title || 'Les envies de ' + owner + '.' }}</h1>
+    <button v-if="welcomeStep !== 'choice'" type="button" class="btn back-btn icon-button welcome-return" aria-label="Retour"
+      :disabled="loginPending || guestPending" @click="welcomeStep = 'choice'"><ui-icon name="left"></ui-icon></button>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><template v-if="settings.appearance.monogram">{{ settings.appearance.monogram }}</template><ui-icon v-else name="gift"></ui-icon></span>{{ settings.welcome.siteName }}</div>
+    <div v-if="welcomeStep === 'choice'" class="welcome-copy view-enter">
+      <h1>{{ settings.welcome.title || 'Les idées cadeaux de ' + owner }}</h1>
       <p v-if="settings.welcome.description" class="welcome-description">{{ settings.welcome.description }}</p>
       <div class="welcome-actions">
         <button type="button" class="btn btn-primary" @click="selectGuest">{{ settings.welcome.guestButton }}</button>
-        <button type="button" class="btn back-btn" @click="selectOwner">{{ settings.welcome.adminButton }}</button>
+        <button type="button" class="btn welcome-admin-link" @click="selectOwner">{{ settings.welcome.adminButton }}</button>
       </div>
     </div>
-    <form v-else-if="welcomeStep === 'owner'" class="welcome-copy" method="post" @submit.prevent="login">
+    <form v-else-if="welcomeStep === 'owner'" class="welcome-copy view-enter" method="post" @submit.prevent="login">
       <h1>{{ settings.welcome.loginTitle }}</h1>
       <p v-if="settings.welcome.loginDescription" class="welcome-description">{{ settings.welcome.loginDescription }}</p>
       <div v-if="isSasCatalog" class="input-group">
@@ -26,17 +28,16 @@
           aria-describedby="otp-help" :aria-invalid="!!loginError">
         <input v-else key="password" id="one-time-code" name="one-time-code" type="password" autocomplete="current-password"
           maxlength="256" required :aria-invalid="!!loginError">
-        <p v-if="loginMethod === 'otp'" id="otp-help" class="hint">Saisissez le code à six chiffres de votre gestionnaire de mots de passe ou de votre application d’authentification.</p>
+        <p v-if="loginMethod === 'otp'" id="otp-help" class="hint">Le code à six chiffres de votre application d’authentification.</p>
       </div>
       <p v-if="loginError" class="error-text" role="alert">{{ loginError }}</p>
       <div class="welcome-actions">
         <button type="submit" class="btn btn-primary" :disabled="loginPending">{{ loginPending ? 'Connexion…' : 'Se connecter' }}</button>
-        <button type="button" class="btn back-btn" @click="welcomeStep = 'choice'">Retour</button>
       </div>
     </form>
-    <form v-else class="welcome-copy" @submit.prevent="setGuestName">
-      <h1>Comment vous appelez-vous ?</h1>
-      <p>Les autres invités verront le nom que vous indiquez et la date de vos réservations. Saisissez le même nom pour les retrouver sur un autre appareil.</p>
+    <form v-else class="welcome-copy view-enter" @submit.prevent="setGuestName">
+      <h1>Qui êtes-vous ?</h1>
+      <p>Votre nom apparaît sur vos réservations. Utilisez le même nom pour les retrouver sur un autre appareil.</p>
       <div class="input-group">
         <label for="guest-name">Votre prénom ou nom</label>
         <input id="guest-name" type="text" autocomplete="name" v-model="guestName" maxlength="255" required>
@@ -44,7 +45,6 @@
       <p v-if="guestError" class="error-text" role="alert">{{ guestError }}</p>
       <div class="welcome-actions">
         <button type="submit" class="btn btn-primary" :disabled="guestPending">Voir les idées</button>
-        <button type="button" class="btn back-btn" :disabled="guestPending" @click="welcomeStep = 'choice'">Retour</button>
       </div>
     </form>
   </section>

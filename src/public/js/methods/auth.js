@@ -180,6 +180,8 @@ export const authMethods = {
     this.recentItems = [];
     this.profileItems = {};
     this.profilePicker = null;
+    this.previewReturn = null;
+    this.activePageSection = null;
     this.profileRequest++;
     this.resetRoulette();
     this.closeItemForm();

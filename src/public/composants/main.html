@@ -1,41 +1,79 @@
-<div v-if="!showWelcome" class="site" :data-navigation="settings.appearance.navigation" :data-header="settings.appearance.header">
-  <header class="site-header">
+<div v-if="!showWelcome" class="site" :style="previewTheme" :data-draft-preview="isDraftPreview || null"
+  :data-navigation="guestSettings.appearance.navigation" :data-header="guestSettings.appearance.header">
+  <header class="site-header" :class="{ 'guest-header': publicView }">
     <div class="site-header-inner">
-      <span class="brand"><span v-if="settings.appearance.monogram" class="brand-mark" aria-hidden="true">{{ settings.appearance.monogram }}</span>{{ settings.welcome.siteName }}</span>
-      <span v-if="!isAdmin && settings.appearance.showGreeting" class="header-meta">Bonjour, {{ userName }}</span>
-      <button v-if="isAdmin" type="button" class="btn back-btn" @click="logout">Déconnexion</button>
+      <span class="brand"><span class="brand-mark" aria-hidden="true"><template v-if="guestSettings.appearance.monogram">{{ guestSettings.appearance.monogram }}</template><ui-icon v-else name="gift"></ui-icon></span>{{ guestSettings.welcome.siteName }}</span>
+      <span v-if="!isAdmin && guestSettings.appearance.showGreeting" class="header-meta">Bonjour, {{ userName }}</span>
+      <details v-if="isAdmin && credentialStatus" class="action-menu" v-menu>
+        <summary class="btn back-btn icon-button" aria-label="Compte administrateur" title="Compte administrateur"><ui-icon name="user"></ui-icon></summary>
+        <div class="action-menu-items">
+          <button type="button" @click="$event.currentTarget.closest('details').open = false; changeAdminView('security')">{{ adminViews.security }}</button>
+          <button type="button" @click="logout">Déconnexion</button>
+        </div>
+      </details>
+      <button v-else-if="isAdmin" type="button" class="btn back-btn icon-button" aria-label="Déconnexion" title="Déconnexion" @click="logout"><ui-icon name="logout"></ui-icon></button>
+    </div>
+    <div v-if="publicView" class="guest-navigation">
+      <nav class="container guest-nav" aria-label="Liste de cadeaux">
+        <template v-for="entry in guestViews" :key="entry.view">
+          <component :is="isAdmin ? 'button' : 'a'" :type="isAdmin ? 'button' : null" :href="isAdmin ? null : entry.hash"
+            class="category-btn guest-tab" :class="{ 'guest-secondary': entry.secondary }" :aria-label="entry.label"
+            :aria-current="guestView === entry.view ? 'page' : null" @click="isAdmin && changeGuestView(entry.view)">
+            <span :class="{ 'guest-full-label': entry.shortLabel }">{{ entry.label }}</span>
+            <span v-if="entry.shortLabel" class="guest-short-label">{{ entry.shortLabel }}</span>
+          </component>
+        </template>
+        <details class="action-menu guest-more" v-menu>
+          <summary class="category-btn" aria-label="Autres pages" :class="{ 'guest-more-current': guestViews.some(entry => entry.secondary && entry.view === guestView) }">Pages</summary>
+          <div class="action-menu-items">
+            <component v-for="entry in guestViews.filter(entry => entry.secondary)" :key="entry.view"
+              :is="isAdmin ? 'button' : 'a'" :type="isAdmin ? 'button' : null" :href="isAdmin ? null : entry.hash"
+              :aria-current="guestView === entry.view ? 'page' : null"
+              @click="$event.currentTarget.closest('details').open = false; isAdmin && changeGuestView(entry.view)">{{ entry.label }}</component>
+          </div>
+        </details>
+      </nav>
     </div>
   </header>
   <nav v-if="isAdmin" class="admin-nav" aria-label="Administration">
     <div class="container admin-nav-inner">
-      <button v-for="(label, view) in adminViews" :key="view" type="button" class="nav-button"
-        :aria-current="adminView === view ? 'page' : null" @click="changeAdminView(view)">{{ label }}</button>
+      <button type="button" class="nav-button" :aria-current="adminGroup === 'catalog' ? 'page' : null" @click="adminGroup !== 'catalog' && changeAdminView('articles')">Catalogue</button>
+      <button type="button" class="nav-button" :aria-current="adminGroup === 'pages' ? 'page' : null" @click="changeAdminView('pages')">{{ adminViews.pages }}</button>
+      <button type="button" class="nav-button" :aria-current="adminGroup === 'customize' ? 'page' : null" @click="adminGroup !== 'customize' && changeAdminView('appearance')">{{ adminViews.appearance }}</button>
+      <button type="button" class="nav-button preview-nav-button" :aria-current="adminView === 'preview' ? 'page' : null" :aria-label="adminViews.preview"
+        :title="adminViews.preview" @click="previewDraftPage('home')"><ui-icon name="eye"></ui-icon><span>{{ adminViews.preview }}</span></button>
     </div>
   </nav>
 
   <main v-if="publicView" class="container catalog">
-    <nav class="guest-nav" aria-label="Liste de cadeaux">
-      <template v-for="entry in guestViews" :key="entry.view">
-        <a v-if="!isAdmin" :href="entry.hash" class="category-btn" :aria-current="guestView === entry.view ? 'page' : null">{{ entry.label }}</a>
-        <button v-else type="button" class="category-btn" :aria-current="guestView === entry.view ? 'page' : null" @click="changeGuestView(entry.view)">{{ entry.label }}</button>
-      </template>
-    </nav>
-
-    <div class="catalog-heading">
+    <div v-if="isDraftPreview" class="preview-notice">
+      <span>Aperçu du brouillon</span>
+      <button v-if="previewReturn" type="button" class="btn back-btn" @click="returnFromPreview">
+        <ui-icon name="left"></ui-icon> Retour à l’édition
+      </button>
+    </div>
+    <div :key="guestView" class="catalog-heading view-enter">
       <h1>{{ guestHeading }}</h1>
-      <p v-if="settings.guestTabIntros[guestView]" class="catalog-intro">{{ settings.guestTabIntros[guestView] }}</p>
+      <p v-if="guestSettings.guestTabIntros[guestView]" class="catalog-intro">{{ guestSettings.guestTabIntros[guestView] }}</p>
     </div>
 
-    <div v-if="guestView === 'profile'" class="preference-layout profile-layout">
-      <p v-if="!settings.profileCategories.length" class="empty-state">Aucune information renseignée pour le moment.</p>
+    <div v-if="['profile', 'avoid'].includes(guestView)" class="preference-layout" :class="{ 'profile-layout': guestView === 'profile' }">
+      <quick-navigation v-if="guestPageLinks.length > 3" :links="guestPageLinks"></quick-navigation>
+      <p v-if="guestView === 'avoid' && guestSettings.avoidIntro" class="preference-copy">{{ guestSettings.avoidIntro }}</p>
+      <p v-if="!guestPageSections.length && !(guestView === 'avoid' && guestSettings.avoidIntro)" class="empty-state">
+        {{ guestView === 'avoid' ? 'Aucun cadeau à éviter n’a encore été indiqué.' : 'Aucune information renseignée pour le moment.' }}
+      </p>
       <div v-if="profileError" class="actions">
         <p class="error-text" role="alert">Impossible de charger les articles de cette page.</p>
-        <button type="button" class="btn back-btn btn-small" @click="loadProfileItems(settings.profileCategories)">Réessayer</button>
+        <button type="button" class="btn back-btn btn-small" @click="loadProfileItems(guestPageSections)">Réessayer</button>
       </div>
-      <section v-for="(category, index) in settings.profileCategories" :key="index" class="panel profile-category">
-        <h2>{{ category.title }}</h2>
-        <p v-if="category.intro" class="preference-copy">{{ category.intro }}</p>
-        <template v-for="(block, blockIndex) in category.blocks" :key="blockIndex">
+      <section v-for="(category, index) in guestPageSections" :key="index" :id="'guest-section-' + index" tabindex="-1" class="panel profile-category">
+        <h2 class="catalog-section-title">{{ category.title }}</h2>
+        <p v-if="category.intro || category.description" class="preference-copy">{{ category.intro || category.description }}</p>
+        <ul v-if="category.examples" class="avoid-examples">
+          <li v-for="(example, exampleIndex) in avoidExamples(category.examples)" :key="exampleIndex">{{ example }}</li>
+        </ul>
+        <template v-for="(block, blockIndex) in category.blocks || []" :key="blockIndex">
           <p v-if="block.type === 'text'" class="preference-copy">{{ block.text }}</p>
           <div v-else-if="block.type === 'table' && block.rows.length" class="profile-table-wrap">
             <table class="profile-table">
@@ -49,9 +87,9 @@
           </div>
           <div v-else-if="block.type === 'carousel' && block.itemIds.length" class="profile-carousel">
             <template v-if="profileCarouselItems(block).length">
-              <h3 v-if="block.title">{{ block.title }}</h3>
+              <h3 v-if="block.title" class="catalog-section-title">{{ block.title }}</h3>
               <gift-shelf :items="profileCarouselItems(block)" :categories="categoryNames" :preview="isAdmin"
-                :pending="pendingInterests" carousel :label="block.title || category.title" @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
+                :pending="pendingInterests" carousel :examples-only="guestView === 'avoid'" :label="block.title || category.title" @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
             </template>
             <p v-else-if="profileLoading" class="hint" role="status">Chargement des articles…</p>
           </div>
@@ -65,58 +103,43 @@
       </section>
     </div>
 
-    <div v-else-if="guestView === 'avoid'" class="preference-layout">
-      <p v-if="settings.avoidIntro" class="preference-copy">{{ settings.avoidIntro }}</p>
-      <p v-if="!settings.avoidGroups.length && !settings.avoidIntro" class="empty-state">Aucun cadeau à éviter n’a encore été indiqué.</p>
-      <section v-for="(group, index) in settings.avoidGroups" :key="index" class="panel">
-        <h2>{{ group.title }}</h2>
-        <p v-if="group.description" class="preference-copy">{{ group.description }}</p>
-        <ul v-if="group.examples" class="avoid-examples">
-          <li v-for="(example, exampleIndex) in avoidExamples(group.examples)" :key="exampleIndex">{{ example }}</li>
-        </ul>
-      </section>
-    </div>
-
     <template v-else>
       <div class="guest-search-panel">
         <div class="search-tools">
           <div class="search-field">
             <label class="sr-only" for="guest-search">Rechercher dans la liste</label>
-            <input id="guest-search" type="search" v-model="searchQuery" placeholder="Rechercher un cadeau…">
+            <input id="guest-search" type="search" v-model="searchQuery" placeholder="Rechercher…">
           </div>
           <button class="btn back-btn filter-button" type="button" :aria-expanded="filtersOpen" aria-controls="guest-filters" @click="filtersOpen = !filtersOpen">
-            <span class="filter-mark" aria-hidden="true"></span> Filtres<span v-if="activeFilterCount"> ({{ activeFilterCount }})</span>
+            <ui-icon name="sliders"></ui-icon> Filtres<span v-if="activeFilterCount"> · {{ activeFilterCount }}</span>
           </button>
         </div>
         <div id="guest-filters" v-show="filtersOpen" class="guest-filters">
           <div class="input-group">
             <label for="guest-category">Catégorie</label>
             <select id="guest-category" v-model="selectedCategory">
-              <option :value="null">Toutes les catégories</option>
+              <option :value="null">Toutes</option>
               <option v-for="cat in categoryList" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
             </select>
           </div>
-          <div class="input-group"><label for="price-min">Prix minimum (€)</label><input id="price-min" type="number" v-model.number="priceMin" min="0" step="0.01"></div>
-          <div class="input-group"><label for="price-max">Prix maximum (€)</label><input id="price-max" type="number" v-model.number="priceMax" min="0" step="0.01"></div>
+          <div v-if="guestView !== 'roulette'" class="input-group">
+            <label for="guest-sort">Trier par</label>
+            <select id="guest-sort" v-model="priceSort">
+              <option value="">Par défaut</option><option value="asc">Prix croissant</option><option value="desc">Prix décroissant</option>
+            </select>
+          </div>
+          <price-range v-if="filtersOpen" :query="priceRangeQuery" :headers="priceRangeHeaders" v-model:lower="priceMin" v-model:upper="priceMax"></price-range>
         </div>
-        <button v-if="activeFilters" class="btn back-btn btn-small" type="button" @click="clearFilters">Effacer la recherche et les filtres</button>
+        <button v-if="activeFilters" class="btn back-btn btn-small" type="button" @click="clearFilters"><ui-icon name="close"></ui-icon> Réinitialiser</button>
       </div>
 
       <section v-if="guestView === 'roulette'" class="panel roulette-panel" aria-label="Tirage au sort">
         <p class="sr-only" role="status">{{ rouletteResult ? 'Résultat du tirage. ' + rouletteResult.name : '' }}</p>
-        <div v-if="rouletteTiles.length" class="roulette-window" aria-hidden="true">
-          <div ref="rouletteTrack" class="roulette-track" :style="{ '--roulette-index': roulettePosition }">
-            <div v-for="(tile, index) in rouletteTiles" :key="index + '-' + tile.id" class="roulette-tile"
-              :class="{ 'roulette-tile-winner': rouletteResult && index === roulettePosition }">
-              <product-photo :src="tile.image" eager></product-photo>
-              <span>{{ tile.name }}</span>
-            </div>
-          </div>
-          <div class="roulette-marker"></div>
-        </div>
+        <roulette-display ref="rouletteDisplay" :tiles="rouletteTiles" :position="roulettePosition"
+          :winner="!!rouletteResult" :style-name="rouletteConfig.style"></roulette-display>
         <div class="roulette-status">
           <template v-if="rouletteResult">
-            <h2 class="roulette-result">{{ rouletteResult.name }}</h2>
+            <h2 class="roulette-result catalog-section-title">{{ rouletteResult.name }}</h2>
             <reservation-badge v-if="!isAdmin" :count="rouletteResult.booking_count" :interested="rouletteResult.user_interested"></reservation-badge>
           </template>
           <p v-else-if="rouletteLoading">Chargement des articles…</p>
@@ -127,54 +150,50 @@
         <div class="actions">
           <button v-if="rouletteError" type="button" class="btn back-btn" @click="loadRoulette">Réessayer</button>
           <button v-else type="button" class="btn btn-primary" @click="spinRoulette" :disabled="!rouletteItems.length || rouletteSpinning || rouletteOpening">
-            {{ rouletteSpinning ? 'Tirage en cours…' : rouletteResult ? 'Relancer la roulette' : 'Lancer la roulette' }}
+            <ui-icon name="shuffle"></ui-icon>{{ rouletteButtonLabel }}
           </button>
           <button v-if="rouletteResult" type="button" class="btn back-btn" @click="openRouletteResult" :disabled="rouletteOpening">Voir l’article</button>
         </div>
       </section>
 
-      <template v-else-if="homeShelves">
-        <section v-if="featuredItems.length" class="featured-section" aria-labelledby="featured-title">
-          <h2 id="featured-title">{{ featuredTitle }}</h2>
-          <gift-shelf v-if="settings.featuredLayout === 'podium'" :items="featuredItems.slice(0, 3)" :categories="categoryNames"
-            :preview="isAdmin" :pending="pendingInterests" podium ranked @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
-          <gift-shelf v-if="settings.featuredLayout === 'classic' || featuredItems.length > 3"
-            :items="settings.featuredLayout === 'podium' ? featuredItems.slice(3) : featuredItems"
-            :rank-offset="settings.featuredLayout === 'podium' ? 3 : 0" :categories="categoryNames" :preview="isAdmin" :pending="pendingInterests"
-            :layout="settings.catalogLayout" ranked @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
-        </section>
-        <section v-if="settings.recentEnabled && recentItems.length" class="catalog-section recent-section" aria-labelledby="recent-title">
-          <h2 id="recent-title">{{ settings.recentTitle }}</h2>
-          <gift-shelf :items="recentItems" :categories="categoryNames" :preview="isAdmin" :pending="pendingInterests"
-            carousel :label="settings.recentTitle" @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
-        </section>
-        <div class="category-shelves" :class="{ 'shelf-sidebar': settings.categoryLayout === 'sidebar' }">
-          <nav v-if="guestShelfCategories.length > 1" class="category-nav shelf-nav" aria-label="Aller à une catégorie">
-            <button v-for="cat in guestShelfCategories" :key="cat.id" class="category-btn" type="button" @click="jumpToCategory(cat.id)">{{ cat.name }}</button>
-          </nav>
-          <div class="shelf-content">
+      <div v-else-if="homeShelves" class="catalog-shelves" :class="{ 'shelf-sidebar': guestSettings.categoryLayout === 'sidebar' }">
+        <quick-navigation v-if="quickLinks.length > 1" :links="quickLinks"></quick-navigation>
+        <div class="shelf-content">
+            <section v-if="featuredItems.length" class="featured-section" aria-labelledby="featured-title">
+              <h2 id="featured-title" class="catalog-section-title" tabindex="-1">{{ featuredTitle }}</h2>
+              <gift-shelf v-if="guestSettings.featuredLayout === 'podium'" :items="featuredItems.slice(0, 3)" :categories="categoryNames"
+                :preview="isAdmin" :pending="pendingInterests" podium ranked @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
+              <gift-shelf v-if="guestSettings.featuredLayout === 'classic' || featuredItems.length > 3"
+                :items="guestSettings.featuredLayout === 'podium' ? featuredItems.slice(3) : featuredItems"
+                :rank-offset="guestSettings.featuredLayout === 'podium' ? 3 : 0" :categories="categoryNames" :preview="isAdmin" :pending="pendingInterests"
+                :layout="guestSettings.catalogLayout" ranked @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
+            </section>
+            <section v-if="guestSettings.recentEnabled && recentItems.length" class="catalog-section recent-section" aria-labelledby="recent-title">
+              <h2 id="recent-title" class="catalog-section-title" tabindex="-1">{{ recentTitle }}</h2>
+              <gift-shelf :items="recentItems" :categories="categoryNames" :preview="isAdmin" :pending="pendingInterests"
+                carousel :label="recentTitle" @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
+            </section>
             <template v-for="cat in categoryList" :key="cat.id">
-              <section v-if="pages['category-' + cat.id]?.items.length || pages['category-' + cat.id]?.error" :id="'shelf-' + cat.id" class="catalog-section" :aria-label="cat.name">
+              <section v-if="pages['category-' + cat.id]?.items.length || pages['category-' + cat.id]?.error" :id="'shelf-' + cat.id" tabindex="-1" class="catalog-section" :aria-label="cat.name">
                 <div class="section-heading category-heading">
-                  <h2>{{ cat.name }}</h2>
+                  <h2 class="catalog-section-title">{{ cat.name }}</h2>
                   <p v-if="cat.description" class="catalog-intro">{{ cat.description }}</p>
                 </div>
                 <gift-shelf :items="pages['category-' + cat.id].items" :categories="categoryNames" :preview="isAdmin" :pending="pendingInterests"
-                  :layout="settings.categoryItemsLayout" :carousel="settings.categoryItemsLayout === 'carousel'"
+                  :layout="guestSettings.categoryItemsLayout" :carousel="guestSettings.categoryItemsLayout === 'carousel'"
                   :page="pages['category-' + cat.id]" :label="cat.name" @more="loadPage('category-' + cat.id)"
                   @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
               </section>
             </template>
-            <p v-if="!featuredItems.length && (!settings.recentEnabled || !recentItems.length) && !guestShelfKeys.some(key => pages[key]?.items.length || pages[key]?.error)" class="empty-state">
+            <p v-if="!featuredItems.length && (!guestSettings.recentEnabled || !recentItems.length) && !guestShelfKeys.some(key => pages[key]?.items.length || pages[key]?.error)" class="empty-state">
               {{ guestShelfKeys.some(key => pages[key]?.pending) ? 'Chargement des idées…' : 'La liste est vide pour le moment.' }}
             </p>
-          </div>
         </div>
-      </template>
+      </div>
 
       <div v-else class="catalog-results" aria-live="polite">
         <gift-shelf v-if="pages[guestResultKey].items.length" :items="pages[guestResultKey].items" :categories="categoryNames" :preview="isAdmin"
-          :pending="pendingInterests" :layout="settings.catalogLayout" @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
+          :pending="pendingInterests" :layout="guestSettings.catalogLayout" @details="showItemDetail" @interest="toggleInterest"></gift-shelf>
         <p v-else-if="!pages[guestResultKey].error" class="empty-state">{{ pages[guestResultKey].pending ? 'Chargement…' : activeFilters ? 'Aucun article trouvé.' : 'Aucun article possédé pour le moment.' }}</p>
         <p v-if="pages[guestResultKey].error" class="error-text" role="alert">Impossible de charger les articles.</p>
         <button v-if="pages[guestResultKey].hasMore || pages[guestResultKey].error" class="btn back-btn more-button" type="button" :disabled="pages[guestResultKey].pending" @click="loadPage(guestResultKey)">
@@ -183,7 +202,7 @@
       </div>
     </template>
   </main>
-  <footer v-if="publicView && settings.appearance.footer" class="site-footer">
-    <div class="container">{{ settings.appearance.footer }}</div>
+  <footer v-if="publicView && guestSettings.appearance.footer" class="site-footer">
+    <div class="container">{{ guestSettings.appearance.footer }}</div>
   </footer>
 </div>

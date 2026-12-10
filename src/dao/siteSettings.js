@@ -1,5 +1,6 @@
 import { DataTypes } from 'sequelize';
 import { defaultSettings, legacyProfileCategories } from '../public/js/settings.js';
+import { legacyDefaultColors } from '../public/js/themes.js';
 
 export function defineSiteSettings(sequelize) {
   const SiteSettings = sequelize.define('SiteSettings', {
@@ -14,9 +15,11 @@ export async function readSiteSettings(SiteSettings, { migrateProfile = true } =
   const saved = row?.settings;
   const settings = {
     ...defaultSettings,
+    categoryLayout: saved ? 'bar' : defaultSettings.categoryLayout,
     ...saved,
-    colors: { ...defaultSettings.colors, ...saved?.colors },
-    appearance: { ...defaultSettings.appearance, ...saved?.appearance },
+    colors: { ...(saved ? legacyDefaultColors : defaultSettings.colors), ...saved?.colors },
+    appearance: { ...defaultSettings.appearance, navigation: saved ? 'pills' : defaultSettings.appearance.navigation, ...saved?.appearance },
+    roulette: { ...defaultSettings.roulette, ...saved?.roulette },
     welcome: { ...defaultSettings.welcome, ...saved?.welcome }
   };
   settings.profileCategories = saved?.profileCategories ?? (migrateProfile ? legacyProfileCategories(settings) : null);

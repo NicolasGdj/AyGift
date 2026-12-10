@@ -1,5 +1,5 @@
 import express from 'express';
-import { col, fn, Op, Transaction, where as sqlWhere } from 'sequelize';
+import { col, fn, literal, Op, Transaction, where as sqlWhere } from 'sequelize';
 import { readSiteSettings } from '../dao/siteSettings.js';
 import { maxFeaturedIds } from '../public/js/settings.js';
 import path from 'path';
@@ -66,6 +66,17 @@ function withBookingMetadata(item, guest) {
   return data;
 }
 
+const accentedLetters = ['aàâäÀÂÄ', 'cçÇ', 'eéèêëÉÈÊË', 'iîïÎÏ', 'oôöÔÖ', 'uùûüÙÛÜ', 'yÿŸ', 'œŒ', 'æÆ'];
+
+function searchPattern(term) {
+  const characters = Array.from(term.normalize('NFC').toLowerCase(), character => {
+    const variants = accentedLetters.find(group => group.includes(character));
+    if (variants) return `[${variants}]`;
+    return '[*?'.includes(character) ? `[${character}]` : character;
+  });
+  return `*${characters.join('')}*`;
+}
+
 async function catalogFilters(Category, { category_id, search, priceMin, priceMax }) {
   const where = {};
   if (category_id) where.category_id = category_id;
@@ -75,8 +86,8 @@ async function catalogFilters(Category, { category_id, search, priceMin, priceMa
     if (priceMax) where.price[Op.lte] = parseFloat(priceMax);
   }
   if (typeof search === 'string' && search.trim()) {
-    const term = search.trim();
-    const contains = column => sqlWhere(fn('instr', fn('lower', col(column)), fn('lower', term)), { [Op.gt]: 0 });
+    const pattern = searchPattern(search.trim());
+    const contains = column => sqlWhere(fn('glob', pattern, fn('lower', col(column))), 1);
     const categories = await Category.findAll({ attributes: ['id'], where: contains('name') });
     where[Op.or] = [
       contains('Item.name'),
@@ -87,14 +98,57 @@ async function catalogFilters(Category, { category_id, search, priceMin, priceMa
   return where;
 }
 
-router.get('/roulette', async (req, res, next) => {
-  const { Item, ItemBook, Category, SiteSettings } = req.catalog;
+function applyRouletteEligibility(where, { unreservedOnly }) {
+  where.owned = false;
+  if (unreservedOnly) {
+    where[Op.and] = literal('NOT EXISTS (SELECT 1 FROM "item_books" WHERE "item_books"."item_id" = "Item"."id")');
+  }
+}
+
+function authorizeRoulettePreview(req, res, next) {
+  if (req.query.preview === 'true') return authenticateToken(req, res, next);
+  next();
+}
+
+function rouletteSettings(req) {
+  if (req.query.preview === 'true') {
+    return { rouletteEnabled: true, roulette: { unreservedOnly: req.query.unreservedOnly === 'true' } };
+  }
+  return readSiteSettings(req.catalog.SiteSettings);
+}
+
+router.get('/price-range', authorizeRoulettePreview, async (req, res, next) => {
+  const { Item, Category } = req.catalog;
+  const { category_id, search, owned, roulette } = req.query;
   try {
-    const { rouletteEnabled } = await readSiteSettings(SiteSettings);
+    const where = await catalogFilters(Category, { category_id, search });
+    where.owned = owned === 'true';
+    if (roulette === 'true') {
+      const settings = await rouletteSettings(req);
+      if (!settings.rouletteEnabled) return res.sendStatus(404);
+      applyRouletteEligibility(where, settings.roulette);
+    }
+    where.price = { [Op.gte]: 0 };
+    const rows = await Item.findAll({
+      attributes: ['price', [fn('COUNT', col('Item.id')), 'count']],
+      where, group: ['price'], order: [['price', 'ASC']], raw: true
+    });
+    const prices = rows.map(row => ({ price: Number(row.price), count: Number(row.count) }))
+      .filter(row => Number.isFinite(row.price));
+    res.set('Cache-Control', 'no-store').json(prices);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/roulette', authorizeRoulettePreview, async (req, res, next) => {
+  const { Item, ItemBook, Category } = req.catalog;
+  try {
+    const { rouletteEnabled, roulette } = await rouletteSettings(req);
     res.set('Cache-Control', 'no-store');
     if (!rouletteEnabled) return res.sendStatus(404);
     const where = await catalogFilters(Category, req.query);
-    where.owned = false;
+    applyRouletteEligibility(where, roulette);
     const items = await Item.findAll({ attributes: ['id', 'name', 'image'], include: [bookingInclude(ItemBook)], where });
     const guest = readGuest(req);
     res.json(items.map(item => withBookingMetadata(item, guest)));
@@ -125,8 +179,13 @@ router.get('/featured', async (req, res, next) => {
 router.get('/', async (req, res) => {
   const { Item, ItemBook, Category } = req.catalog;
   try {
-    const { offset = 0, limit = 20, owned, ids, recent } = req.query;
+    const { offset = 0, limit = 20, owned, ids, recent, priceSort, sort } = req.query;
     const where = await catalogFilters(Category, req.query);
+    const order = [['id', 'DESC']];
+    if (sort !== 'added' || recent === 'true') order.unshift(['last_interest_date', 'DESC']);
+    if (priceSort === 'asc' || priceSort === 'desc') {
+      order.unshift([col('Item.price'), priceSort === 'asc' ? 'ASC NULLS LAST' : 'DESC NULLS LAST']);
+    }
     
     if (ids !== undefined) {
       if (typeof ids !== 'string' || !/^\d+(,\d+)*$/.test(ids)) return res.sendStatus(400);
@@ -148,7 +207,7 @@ router.get('/', async (req, res) => {
       include: [bookingInclude(ItemBook)],
       limit: parseInt(limit),
       offset: parseInt(offset),
-      order: [['last_interest_date', 'DESC'], ['id', 'DESC']]
+      order
     });
     
     // Add computed fields

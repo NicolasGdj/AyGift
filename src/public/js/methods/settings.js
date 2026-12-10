@@ -1,6 +1,7 @@
 import { apiFetch } from '../catalog-api.js';
 import { defaultSettings, maxFeaturedIds, publicSiteSettings } from '../settings.js';
 import { themeStyles } from '../themes.js';
+import { moveEntry } from '../reorder-list.js';
 
 export function orderedCategories(categories, order) {
   const positions = new Map(order.map((id, index) => [id, index]));
@@ -9,22 +10,14 @@ export function orderedCategories(categories, order) {
   );
 }
 
-function move(values, index, step) {
-  const result = [...values];
-  const next = index + step;
-  if (index >= 0 && next >= 0 && next < result.length) {
-    [result[index], result[next]] = [result[next], result[index]];
-  }
-  return result;
-}
-
 export const settingsMethods = {
   themeStyles,
   applySettings(settings) {
     this.settings = {
       ...defaultSettings, ...settings,
       colors: { ...defaultSettings.colors, ...settings.colors },
-      appearance: { ...defaultSettings.appearance, ...settings.appearance }
+      appearance: { ...defaultSettings.appearance, ...settings.appearance },
+      roulette: { ...defaultSettings.roulette, ...settings.roulette }
     };
     document.title = `${this.settings.welcome.siteName} - ${this.owner}`;
     this.draft = JSON.parse(JSON.stringify(this.settings));
@@ -57,9 +50,12 @@ export const settingsMethods = {
       if (!response.ok) throw new Error('Réglages invalides ou session expirée');
       const { settings } = await response.json();
       const newerDraft = JSON.stringify(this.draft) !== submitted ? this.draft : null;
+      const sectionField = { profile: 'profileCategories', avoid: 'avoidGroups' }[this.adminView];
+      const sectionIndex = sectionField ? this.draft[sectionField].indexOf(this.activePageSection) : -1;
       this.applySettings(this.isAdmin ? settings : publicSiteSettings(settings));
       if (newerDraft && this.isAdmin) this.draft = newerDraft;
-      this.showNotification('Réglages enregistrés.');
+      this.activePageSection = sectionIndex >= 0 ? this.draft[sectionField][sectionIndex] : null;
+      this.showNotification(this.adminGroup === 'pages' ? 'Modifications publiées.' : 'Réglages enregistrés.');
       if (this.publicView) await this.loadGuestHighlights();
     } catch {
       this.showNotification('Impossible d’enregistrer les réglages. Vérifiez les valeurs et votre session.', 'error');
@@ -73,11 +69,10 @@ export const settingsMethods = {
     for (const key of Object.keys(this.styleOptions)) this.draft.appearance[key] = defaultSettings.appearance[key];
     this.draft.catalogLayout = defaultSettings.catalogLayout;
   },
-  moveCategory(index, step) {
-    this.draft.categoryOrder = move(this.draftCategories.map(category => category.id), index, step);
-  },
-  moveFeatured(index, step) {
-    this.draft.featuredIds = move(this.draft.featuredIds, index, step);
+  reorderCategories(from, to) {
+    const ids = this.draftCategories.map(category => category.id);
+    moveEntry(ids, from, to);
+    this.draft.categoryOrder = ids;
   },
   toggleFeatured(item) {
     if (this.draft.featuredIds.includes(item.id)) {
@@ -93,10 +88,7 @@ export const settingsMethods = {
     const ids = [...this.draft.featuredIds];
     if (!ids.length) return;
     try {
-      const params = new URLSearchParams({ ids: ids.join(','), limit: ids.length });
-      const response = await apiFetch(`/api/items?${params}`);
-      if (!response.ok) throw new Error('Sélection indisponible');
-      const items = await response.json();
+      const items = await this.fetchItemsByIds(ids);
       for (const id of ids) delete this.featuredChoices[id];
       for (const item of items) this.featuredChoices[item.id] = item;
     } catch {
@@ -108,27 +100,23 @@ export const settingsMethods = {
     this.resetRoulette();
     this.adminView = view;
     this.profilePicker = null;
+    this.featuredPicker = false;
+    this.activePageSection = null;
+    if (view !== 'preview') this.previewReturn = null;
     this.guestView = 'home';
     this.filtersOpen = false;
     if (!this.activeFilters) this.queueCatalog(0);
-    this.searchQuery = '';
-    this.selectedCategory = null;
-    this.priceMin = '';
-    this.priceMax = '';
-    if (view === 'preview') this.loadGuestHighlights();
-    if (view === 'featured') this.loadFeaturedChoices();
-    if (view === 'profile') this.loadProfileItems(this.draft.profileCategories);
-  },
-  moveProfileEntry(entries, index, step) {
-    entries.splice(0, entries.length, ...move(entries, index, step));
-  },
-  addAvoidGroup() {
-    if (this.draft.avoidGroups.length < this.preferenceLimit) {
-      this.draft.avoidGroups.push({ title: '', description: '', examples: '' });
+    this.clearFilters();
+    window.scrollTo(0, 0);
+    this.$nextTick(() => this.$refs.adminHeading?.focus({ preventScroll: true }));
+    if (view === 'preview') {
+      this.featuredItems = [];
+      this.recentItems = [];
+      this.loadGuestHighlights();
     }
-  },
-  moveAvoidGroup(index, step) {
-    this.draft.avoidGroups = move(this.draft.avoidGroups, index, step);
+    if (view === 'featured') this.loadFeaturedChoices();
+    if (['profile', 'avoid'].includes(view)) this.loadProfileItems(this.editablePageSections);
+    if (view === 'roulette') this.showRouletteDemo();
   },
   avoidExamples(value) {
     return value.split(/\r?\n/).map(row => row.trim()).filter(Boolean);

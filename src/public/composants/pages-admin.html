@@ -1,0 +1,249 @@
+  <div v-if="adminView === 'pages'" class="page-hub">
+    <button v-for="page in pageViews" :key="page.view" type="button" class="page-tile"
+      @click="changeAdminView(page.view)">
+      <span class="page-icon"><ui-icon :name="page.icon"></ui-icon></span>
+      <span class="row-label"><strong>{{ adminViews[page.view] }}</strong><span class="hint">{{ page.detail }}</span></span>
+      <ui-icon name="right"></ui-icon>
+    </button>
+  </div>
+
+  <form v-if="adminView === 'profile' || adminView === 'avoid'" id="page-settings" class="page-workspace" @submit.prevent="saveSettings">
+    <label v-if="adminView === 'avoid'" class="panel page-visibility">
+      <input type="checkbox" v-model="draft.avoidEnabled"> Afficher cette page aux invités
+    </label>
+
+    <section class="panel page-content-editor" :aria-label="adminView === 'avoid' ? 'Cadeaux à éviter' : 'Sections du profil'">
+      <h2>{{ adminView === 'avoid' ? 'Catégories' : 'Sections' }}</h2>
+      <p v-if="!editablePageSections.length" class="empty-inline">
+        {{ adminView === 'avoid' ? 'Ajoutez une catégorie pour orienter vos invités.' : 'Ajoutez une section à partir d’un modèle ou partez d’une section vide.' }}
+      </p>
+      <p v-else-if="editablePageSections.length > 1" class="hint">Glissez les poignées pour réorganiser les sections.</p>
+      <reorder-list v-if="editablePageSections.length" :items="editablePageSections" :item-key="editorKey" :item-label="section => section.title"
+        @drag-start="activePageSection = null" @move="(from, to) => moveEntry(editablePageSections, from, to)">
+        <template #default="{ item: section, index, moveTo }">
+          <div class="page-row-body">
+            <div class="page-row-heading">
+              <button type="button" class="page-row-toggle" :aria-expanded="activePageSection === section"
+                :aria-controls="activePageSection === section ? 'page-section-' + editorKey(section) : null" @click="togglePageSection(section)">
+                <span class="row-label">
+                  <strong>{{ section.title }}</strong>
+                  <span v-if="section.blocks?.length" class="hint">{{ section.blocks.length }} {{ section.blocks.length > 1 ? 'blocs' : 'bloc' }}</span>
+                  <span v-else-if="section.description" class="hint">{{ section.description }}</span>
+                </span>
+                <ui-icon name="right"></ui-icon>
+              </button>
+              <details class="action-menu" v-menu>
+                <summary class="btn back-btn icon-button" :aria-label="'Actions pour ' + section.title"><ui-icon name="more"></ui-icon></summary>
+                <div class="action-menu-items">
+                  <label v-if="editablePageSections.length > 1" class="menu-position">Position
+                    <select :value="index" @change="moveTo(Number($event.target.value)); $event.target.closest('details').open = false">
+                      <option v-for="(_, position) in editablePageSections" :key="position" :value="position">{{ position + 1 }}</option>
+                    </select>
+                  </label>
+                  <button type="button" class="menu-danger" @click="removePageSection(editablePageSections, index)">{{ adminView === 'avoid' ? 'Retirer la catégorie' : 'Retirer la section' }}</button>
+                </div>
+              </details>
+            </div>
+            <div v-if="activePageSection === section" :id="'page-section-' + editorKey(section)" class="page-section-fields">
+              <label class="input-group">{{ adminView === 'avoid' ? 'Nom de la catégorie' : 'Titre de la section' }}
+                <input v-model.trim="section.title" maxlength="80" @blur="section.title ||= adminView === 'avoid' ? 'Nouvelle catégorie' : 'Nouvelle section'">
+              </label>
+              <details v-if="adminView === 'avoid'" class="editor-options" :open="!!(section.description || section.examples)">
+                <summary>Description et exemples</summary>
+                <label class="input-group">Description
+                  <textarea v-model="section.description" rows="2" maxlength="500"></textarea>
+                </label>
+                <label class="input-group">Exemples <span class="hint">(un par ligne)</span>
+                  <textarea v-model="section.examples" rows="3" maxlength="800"></textarea>
+                </label>
+              </details>
+              <details v-else class="editor-options" :open="!!section.intro">
+                <summary>Introduction de la section</summary>
+                <textarea v-model="section.intro" rows="2" maxlength="1500" aria-label="Introduction de la section"></textarea>
+              </details>
+              <reorder-list v-if="section.blocks?.length" class="page-block-list" :items="section.blocks" :item-key="editorKey" :item-label="blockLabel"
+                @move="(from, to) => moveEntry(section.blocks, from, to)">
+                <template #default="{ item: block, index: blockIndex, moveTo: moveBlockTo }">
+                  <button type="button" class="page-block-edit" @click="openProfileEditor(section, block)">
+                    <span class="page-icon"><ui-icon :name="profileBlockTypes[block.type].icon"></ui-icon></span>
+                    <span class="row-label"><strong>{{ blockLabel(block) }}</strong><span class="hint">{{ blockSummary(block) }}</span></span>
+                    <ui-icon name="edit"></ui-icon>
+                  </button>
+                  <details class="action-menu" v-menu>
+                    <summary class="btn back-btn icon-button" :aria-label="'Actions du bloc ' + blockLabel(block)"><ui-icon name="more"></ui-icon></summary>
+                    <div class="action-menu-items">
+                      <label v-if="section.blocks.length > 1" class="menu-position">Position
+                        <select :value="blockIndex" @change="moveBlockTo(Number($event.target.value)); $event.target.closest('details').open = false">
+                          <option v-for="(_, position) in section.blocks" :key="position" :value="position">{{ position + 1 }}</option>
+                        </select>
+                      </label>
+                      <button type="button" class="menu-danger" @click="$event.currentTarget.closest('details').open = false; section.blocks.splice(blockIndex, 1)">Retirer le bloc</button>
+                    </div>
+                  </details>
+                </template>
+              </reorder-list>
+              <button type="button" class="btn back-btn page-add-block" :disabled="(section.blocks?.length || 0) >= preferenceLimit"
+                @click="openProfileEditor(section)"><ui-icon name="plus"></ui-icon> Ajouter un bloc</button>
+            </div>
+          </div>
+        </template>
+      </reorder-list>
+    </section>
+
+    <details class="panel editor-options page-options">
+      <summary>Titre et introduction de la page</summary>
+      <label class="input-group">Titre dans le menu
+        <input v-model.trim="draft.guestTabTitles[adminView]" :maxlength="maxTabTitleLength" :placeholder="guestTabLabels[adminView]">
+      </label>
+      <label class="input-group">Texte sous le titre
+        <textarea v-model.trim="draft.guestTabIntros[adminView]" rows="2" :maxlength="maxTabIntroLength"></textarea>
+      </label>
+      <label v-if="adminView === 'avoid'" class="input-group">Texte avant les catégories
+        <textarea v-model="draft.avoidIntro" rows="2" maxlength="500"></textarea>
+      </label>
+    </details>
+  </form>
+
+  <form v-if="adminView === 'welcome'" id="page-settings" class="settings-grid page-welcome-layout" @submit.prevent="saveSettings">
+    <div class="panel">
+      <div class="input-group"><label for="welcome-owner">Votre nom</label><input id="welcome-owner" v-model.trim="draft.welcome.ownerName" :placeholder="defaultOwner" maxlength="80"></div>
+      <div class="input-group"><label for="welcome-site">Nom du site</label><input id="welcome-site" v-model.trim="draft.welcome.siteName" maxlength="60" required></div>
+      <div class="input-group"><label for="welcome-title">Titre d’accueil</label><input id="welcome-title" v-model.trim="draft.welcome.title" maxlength="120" :placeholder="'Les idées cadeaux de ' + (draft.welcome.ownerName || defaultOwner)"></div>
+      <div class="input-group"><label for="welcome-description">Texte d’accueil</label><textarea id="welcome-description" v-model="draft.welcome.description" maxlength="500"></textarea></div>
+      <details class="editor-options page-options">
+        <summary>Boutons et connexion</summary>
+        <label class="input-group">Bouton invité<input v-model.trim="draft.welcome.guestButton" maxlength="60"
+          @blur="draft.welcome.guestButton ||= settings.welcome.guestButton"></label>
+        <label class="input-group">Bouton administrateur<input v-model.trim="draft.welcome.adminButton" maxlength="60"
+          @blur="draft.welcome.adminButton ||= settings.welcome.adminButton"></label>
+        <label class="input-group">Titre de connexion<input v-model.trim="draft.welcome.loginTitle" maxlength="120"
+          @blur="draft.welcome.loginTitle ||= settings.welcome.loginTitle"></label>
+        <label class="input-group">Texte de connexion<textarea v-model="draft.welcome.loginDescription" rows="2" maxlength="500"></textarea></label>
+      </details>
+    </div>
+    <section class="panel">
+      <h2>Aperçu de l’accueil</h2>
+      <div class="theme-preview" :style="themeStyles(draft.colors, draft.appearance)">
+        <div class="brand">{{ draft.welcome.siteName }}</div>
+        <div class="theme-card">
+          <h3>{{ draft.welcome.title || 'Les idées cadeaux de ' + (draft.welcome.ownerName || defaultOwner) }}</h3>
+          <p v-if="draft.welcome.description" class="welcome-description">{{ draft.welcome.description }}</p>
+          <div class="actions"><span class="btn btn-primary">{{ draft.welcome.guestButton }}</span><span class="btn back-btn">{{ draft.welcome.adminButton }}</span></div>
+        </div>
+      </div>
+    </section>
+  </form>
+
+  <form v-if="adminView === 'featured'" id="page-settings" class="page-workspace" @submit.prevent="saveSettings">
+    <section class="panel page-content-editor">
+      <div class="page-panel-heading">
+        <h2>Top des invités</h2>
+        <label><input type="checkbox" v-model="draft.featuredEnabled"> Afficher le Top</label>
+      </div>
+      <p v-if="!draft.featuredIds.length" class="empty-inline">Choisissez les articles à mettre en avant.</p>
+      <reorder-list v-else :items="draft.featuredIds" :item-key="id => id" :item-label="id => featuredChoices[id]?.name || 'Article #' + id"
+        @move="(from, to) => moveEntry(draft.featuredIds, from, to)">
+        <template #default="{ item: id }">
+          <span class="admin-thumb"><product-photo :src="featuredChoices[id]?.image"></product-photo></span>
+          <span class="row-label"><strong>{{ featuredChoices[id]?.name || 'Article #' + id }}</strong>
+            <span v-if="featuredChoices[id]?.owned" class="hint">Déjà possédé</span>
+          </span>
+          <button type="button" class="btn back-btn icon-button" :aria-label="'Retirer ' + (featuredChoices[id]?.name || 'l’article #' + id)"
+            @click="toggleFeatured({ id })"><ui-icon name="close"></ui-icon></button>
+        </template>
+      </reorder-list>
+      <button type="button" class="btn back-btn page-add-block" :aria-expanded="featuredPicker" @click="toggleFeaturedPicker">
+        <ui-icon :name="featuredPicker ? 'close' : 'plus'"></ui-icon>{{ featuredPicker ? 'Fermer la sélection' : 'Choisir les articles' }}
+      </button>
+      <article-picker v-if="featuredPicker" :page="pages.articles" v-model="searchQuery" :selected="draft.featuredIds"
+        :categories="categoryNames" :limit="featuredSelectionMax" @pick="toggleFeatured" @more="loadPage('articles')"></article-picker>
+      <details class="editor-options page-options">
+        <summary>Réglages du Top</summary>
+        <label class="input-group">Titre du Top
+          <input v-model.trim="draft.featuredTitle" :maxlength="maxFeaturedTitleLength" aria-describedby="top-title-help">
+          <span id="top-title-help" class="hint">Utilisez # pour afficher le nombre d’articles.</span>
+        </label>
+        <label class="input-group">Présentation
+          <select v-model="draft.featuredLayout"><option value="podium">Podium</option><option value="classic">Classique</option></select>
+        </label>
+        <label class="input-group">Nombre d’articles affichés
+          <input type="number" min="1" :max="featuredLimitMax" step="1" v-model.number="draft.featuredLimit"
+            @blur="draft.featuredLimit = Math.min(featuredLimitMax, Math.max(1, Math.round(draft.featuredLimit || settings.featuredLimit)))">
+        </label>
+      </details>
+    </section>
+    <section class="panel page-content-editor">
+      <h2>Envies récentes</h2>
+      <label><input type="checkbox" v-model="draft.recentEnabled"> Afficher les envies récentes</label>
+      <details class="editor-options page-options">
+        <summary>Réglages des envies récentes</summary>
+        <label class="input-group">Titre
+          <input v-model.trim="draft.recentTitle" :maxlength="maxFeaturedTitleLength" placeholder="Envies récemment renouvelées">
+        </label>
+        <label class="input-group">Nombre d’articles affichés
+          <input type="number" min="1" :max="featuredLimitMax" step="1" v-model.number="draft.recentLimit"
+            @blur="draft.recentLimit = Math.min(featuredLimitMax, Math.max(1, Math.round(draft.recentLimit || settings.recentLimit)))">
+        </label>
+      </details>
+    </section>
+    <details class="panel editor-options page-options">
+      <summary>Titres et introductions du catalogue</summary>
+      <div v-for="view in ['home', 'owned']" :key="view" class="tab-guest-fields">
+        <label class="input-group">Titre · {{ guestTabLabels[view] }}
+          <input v-model.trim="draft.guestTabTitles[view]" :maxlength="maxTabTitleLength" :placeholder="guestTabLabels[view]">
+        </label>
+        <label class="input-group">Introduction
+          <textarea v-model.trim="draft.guestTabIntros[view]" :maxlength="maxTabIntroLength" rows="2"></textarea>
+        </label>
+      </div>
+    </details>
+  </form>
+
+  <form v-if="adminView === 'roulette'" id="page-settings" class="roulette-settings" @submit.prevent="saveSettings">
+    <section class="panel" aria-label="Réglages de la roulette">
+      <label><input type="checkbox" v-model="draft.rouletteEnabled"> Afficher la roulette aux invités</label>
+      <div class="appearance-fields">
+        <div class="input-group">
+          <label for="roulette-style">Style</label>
+          <select id="roulette-style" v-model="draft.roulette.style">
+            <option v-for="(label, style) in rouletteStyles" :key="style" :value="style">{{ label }}</option>
+          </select>
+        </div>
+        <div class="input-group">
+          <label for="roulette-speed">Rythme du tirage</label>
+          <select id="roulette-speed" v-model="draft.roulette.speed">
+            <option v-for="(speed, key) in rouletteSpeeds" :key="key" :value="key">{{ speed.label }}</option>
+          </select>
+        </div>
+      </div>
+      <label><input type="checkbox" v-model="draft.roulette.unreservedOnly"> Écarter les articles déjà réservés</label>
+      <details class="editor-options page-options">
+        <summary>Textes de la roulette</summary>
+        <label class="input-group">Titre
+          <input v-model.trim="draft.guestTabTitles.roulette" :placeholder="guestTabLabels.roulette" :maxlength="maxTabTitleLength">
+        </label>
+        <label class="input-group">Introduction
+          <textarea v-model.trim="draft.guestTabIntros.roulette" rows="2" :maxlength="maxTabIntroLength"></textarea>
+        </label>
+        <label class="input-group">Texte du bouton
+          <input v-model.trim="draft.roulette.buttonLabel" :maxlength="maxRouletteButtonLength" placeholder="Lancer la roulette">
+        </label>
+      </details>
+    </section>
+    <section class="panel roulette-preview">
+      <div class="section-heading">
+        <h2>Aperçu interactif</h2>
+        <p class="hint">Tirage avec des articles d’exemple.</p>
+      </div>
+      <div class="theme-preview roulette-preview-content" :style="themeStyles(draft.colors, draft.appearance)">
+        <h3>{{ draft.guestTabTitles.roulette || guestTabLabels.roulette }}</h3>
+        <p v-if="draft.guestTabIntros.roulette" class="hint">{{ draft.guestTabIntros.roulette }}</p>
+        <roulette-display ref="rouletteDisplay" :tiles="rouletteTiles" :position="roulettePosition"
+          :winner="!!rouletteResult" :style-name="rouletteConfig.style"></roulette-display>
+        <p class="roulette-status" aria-live="polite">{{ rouletteResult ? rouletteResult.name : rouletteItems.length + ' idées en jeu' }}</p>
+        <button type="button" class="btn btn-primary" @click="spinRoulette" :disabled="rouletteSpinning">
+          <ui-icon name="shuffle"></ui-icon>{{ rouletteButtonLabel }}
+        </button>
+      </div>
+    </section>
+  </form>

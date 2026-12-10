@@ -14,7 +14,8 @@ const accountSummary = account => ({
 });
 const categorySummary = ({ id, name, displayName }) => ({ id, name, displayName });
 const normalizeLabel = value => typeof value === 'string' ? value.trim().normalize('NFC') : null;
-const validPassword = password => typeof password === 'string' && password.length >= 12 && password.length <= 256;
+const minimumPasswordLength = 8;
+const validPassword = password => typeof password === 'string' && password.length >= minimumPasswordLength && password.length <= 256;
 const normalizeOtp = code => typeof code === 'string' ? code.replace(/\s/g, '') : '';
 
 function isLocalSetupRequest(req) {
@@ -176,7 +177,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
   admin.put('/accounts/:slug/credentials', limitCredentialUpdates, findAccount, parseLogin, async (req, res, next) => {
     const { password, code } = req.body || {};
     if (!validPassword(password)) {
-      return res.status(400).json({ error: 'Le nouveau mot de passe doit comporter de 12 à 256 caractères.' });
+      return res.status(400).json({ error: `Le nouveau mot de passe doit comporter de ${minimumPasswordLength} à 256 caractères.` });
     }
 
     try {
@@ -212,7 +213,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
       let owner = false;
       let delegated = false;
       if (method === 'password') {
-        owner = await verifyPassword(password, tenant.passwordHash);
+        owner = validPassword(password) && await verifyPassword(password, tenant.passwordHash);
       } else if (method === 'otp') {
         const code = password.replace(/\s/g, '');
         const where = { id: tenant.id, credentialsVersion: tenant.credentialsVersion };
@@ -235,7 +236,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
   tenantLogin.put('/credentials', authenticateToken, requireOwner, limitCredentialUpdates, parseLogin, async (req, res, next) => {
     const body = req.body || {};
     if (!validCredentials(body)) {
-      return res.status(400).json({ error: 'Saisissez un nouveau mot de passe ou générez un QR code OTP.' });
+      return res.status(400).json({ error: `Saisissez un nouveau mot de passe de ${minimumPasswordLength} à 256 caractères ou générez un QR code OTP.` });
     }
 
     const tenant = req.tenant;

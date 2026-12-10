@@ -1,5 +1,49 @@
 const maxLocalBytes = 25 * 1024 * 1024;
 const maxCroppedBytes = 2 * 1024 * 1024;
+const cropRatios = { square: 1, landscape: 4 / 3, portrait: 3 / 4 };
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+export function cropGeometry(image, { imageRotate, imageRatio, imageX, imageY }, zoom) {
+  const turned = imageRotate % 180 !== 0;
+  const width = turned ? image.naturalHeight : image.naturalWidth;
+  const height = turned ? image.naturalWidth : image.naturalHeight;
+  const ratio = cropRatios[imageRatio] || width / height;
+  const cropWidth = Math.min(width, height * ratio) / zoom;
+  const cropHeight = Math.min(height, cropWidth / ratio);
+  return {
+    ratio, width, height, cropWidth, cropHeight,
+    left: (width - cropWidth) * imageX / 100,
+    top: (height - cropHeight) * imageY / 100
+  };
+}
+
+function renderCrop(canvas, image, { width, height, cropWidth, cropHeight, left, top }, rotation, maxSide) {
+  const scale = Math.min(1, maxSide / Math.max(cropWidth, cropHeight));
+  const targetWidth = Math.max(1, Math.round(cropWidth * scale));
+  const targetHeight = Math.max(1, Math.round(cropHeight * scale));
+  if (canvas.width !== targetWidth) canvas.width = targetWidth;
+  if (canvas.height !== targetHeight) canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.resetTransform();
+  ctx.clearRect(0, 0, targetWidth, targetHeight);
+  ctx.scale(targetWidth / cropWidth, targetHeight / cropHeight);
+  ctx.translate(width / 2 - left, height / 2 - top);
+  ctx.rotate(rotation * Math.PI / 180);
+  ctx.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+}
+
+function pointerCenter(points) {
+  const [first, second] = points;
+  return second ? { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 } : first;
+}
+
+function pointerDistance([first, second]) {
+  return second ? Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)) : 1;
+}
+
+function positionPercent(offset, available) {
+  return available > 0 ? clamp(100 * offset / available, 0, 100) : 50;
+}
 
 export const imageMethods = {
   resetImage() {
@@ -8,11 +52,19 @@ export const imageMethods = {
     this.imageLoading = false;
     this.imageError = '';
     this.imageDragging = false;
+    this.imagePointers.clear();
+    this.imageCropActive = false;
+    cancelAnimationFrame(this.imageCropFrame);
+    this.imageCropFrame = 0;
+    this.imageRatio = 'original';
+    this.resetImageCrop();
+  },
+  resetImageCrop() {
     this.imageZoom = 1;
     this.imageX = 50;
     this.imageY = 50;
     this.imageRotate = 0;
-    this.imageRatio = 'original';
+    this.queueImageCrop();
   },
   async pickImage(file) {
     if (!file) return;
@@ -41,6 +93,7 @@ export const imageMethods = {
       this.imageSource = Vue.markRaw(image);
       await this.$nextTick();
       this.drawImageCrop();
+      this.$refs.imageCanvas?.scrollIntoView({ block: 'nearest' });
     } catch {
       if (request === this.imageRequest) this.imageError = 'Cette image ne peut pas être recadrée. Essayez un fichier JPEG, PNG ou WebP depuis votre appareil.';
     } finally {
@@ -56,38 +109,75 @@ export const imageMethods = {
     this.itemForm.image = '';
   },
   rotateImage() {
+    [this.imageX, this.imageY] = [100 - this.imageY, this.imageX];
     this.imageRotate = (this.imageRotate + 90) % 360;
-    this.drawImageCrop();
+    this.queueImageCrop();
   },
-  drawImageCrop(maxSide = 1200) {
-    const image = this.imageSource;
+  queueImageCrop() {
+    if (!this.imageSource || this.imageCropFrame) return;
+    this.imageCropFrame = requestAnimationFrame(() => {
+      this.imageCropFrame = 0;
+      this.drawImageCrop();
+    });
+  },
+  drawImageCrop() {
     const canvas = this.$refs.imageCanvas;
-    if (!image || !canvas) return;
-
-    const turned = this.imageRotate % 180 !== 0;
-    const width = turned ? image.naturalHeight : image.naturalWidth;
-    const height = turned ? image.naturalWidth : image.naturalHeight;
-    const ratio = { square: 1, landscape: 4 / 3, portrait: 3 / 4 }[this.imageRatio] || width / height;
-    const cropWidth = Math.min(width, height * ratio) / this.imageZoom;
-    const cropHeight = cropWidth / ratio;
-    const scale = Math.min(1, maxSide / Math.max(cropWidth, cropHeight));
-
-    canvas.width = Math.max(1, Math.round(cropWidth * scale));
-    canvas.height = Math.max(1, Math.round(cropHeight * scale));
-    const ctx = canvas.getContext('2d');
-    ctx.scale(canvas.width / cropWidth, canvas.height / cropHeight);
-    ctx.translate(
-      width / 2 - (width - cropWidth) * this.imageX / 100,
-      height / 2 - (height - cropHeight) * this.imageY / 100
+    if (canvas && this.imageSource) {
+      renderCrop(canvas, this.imageSource, cropGeometry(this.imageSource, this, this.imageZoom), this.imageRotate, 650);
+    }
+  },
+  transformImageCrop(zoom, fromX = .5, fromY = .5, toX = fromX, toY = fromY) {
+    const previous = cropGeometry(this.imageSource, this, this.imageZoom);
+    this.imageZoom = clamp(zoom, 1, 4);
+    const next = cropGeometry(this.imageSource, this, this.imageZoom);
+    this.imageX = positionPercent(previous.left + previous.cropWidth * fromX - next.cropWidth * toX, next.width - next.cropWidth);
+    this.imageY = positionPercent(previous.top + previous.cropHeight * fromY - next.cropHeight * toY, next.height - next.cropHeight);
+    this.queueImageCrop();
+  },
+  startImageGesture(event) {
+    if (this.itemSaving || event.button !== 0 || this.imagePointers.size >= 2) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    this.imagePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    this.imageCropActive = true;
+  },
+  moveImageGesture(event) {
+    if (!this.imagePointers.has(event.pointerId)) return;
+    const before = [...this.imagePointers.values()];
+    this.imagePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const after = [...this.imagePointers.values()];
+    const from = pointerCenter(before);
+    const to = pointerCenter(after);
+    const frame = event.currentTarget.getBoundingClientRect();
+    if (!frame.width || !frame.height) return;
+    this.transformImageCrop(
+      this.imageZoom * pointerDistance(after) / pointerDistance(before),
+      (from.x - frame.left) / frame.width, (from.y - frame.top) / frame.height,
+      (to.x - frame.left) / frame.width, (to.y - frame.top) / frame.height
     );
-    ctx.rotate(this.imageRotate * Math.PI / 180);
-    ctx.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+  },
+  endImageGesture(event) {
+    this.imagePointers.delete(event.pointerId);
+    this.imageCropActive = this.imagePointers.size > 0;
+  },
+  useImageCropKeys(event) {
+    if (this.itemSaving) return;
+    const offsets = { ArrowLeft: [-.05, 0], ArrowRight: [.05, 0], ArrowUp: [0, -.05], ArrowDown: [0, .05] };
+    const offset = offsets[event.key];
+    if (offset) {
+      event.preventDefault();
+      this.transformImageCrop(this.imageZoom, .5, .5, .5 + offset[0], .5 + offset[1]);
+    } else if (['+', '=', '-'].includes(event.key)) {
+      event.preventDefault();
+      this.transformImageCrop(this.imageZoom + (event.key === '-' ? -.15 : .15));
+    }
   },
   croppedImageData() {
     if (!this.imageSource) return undefined;
+    const canvas = document.createElement('canvas');
+    const crop = cropGeometry(this.imageSource, this, this.imageZoom);
     for (const maxSide of [1200, 960, 720, 600]) {
-      this.drawImageCrop(maxSide);
-      const encoded = this.$refs.imageCanvas.toDataURL('image/webp', .9).split(',')[1];
+      renderCrop(canvas, this.imageSource, crop, this.imageRotate, maxSide);
+      const encoded = canvas.toDataURL('image/webp', .9).split(',')[1];
       if (encoded && encoded.length <= Math.floor(maxCroppedBytes / 3) * 4) return encoded;
     }
     throw new Error('L’image recadrée est trop volumineuse.');

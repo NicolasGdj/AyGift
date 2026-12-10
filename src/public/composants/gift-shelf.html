@@ -1,7 +1,7 @@
 <div class="gift-shelf">
   <div v-if="canScrollBack || canScrollForward" class="shelf-controls">
-    <button class="btn back-btn btn-small" type="button" :disabled="!canScrollBack" :aria-label="'Précédents · ' + label" @click="scroll(-1)">Précédents</button>
-    <button class="btn back-btn btn-small" type="button" :disabled="!canScrollForward" :aria-label="'Suivants · ' + label" @click="scroll(1)">Suivants</button>
+    <button class="btn back-btn icon-button" type="button" :disabled="!canScrollBack" :aria-label="'Précédents · ' + label" @click="scroll(-1)"><ui-icon name="left"></ui-icon></button>
+    <button class="btn back-btn icon-button" type="button" :disabled="!canScrollForward" :aria-label="'Suivants · ' + label" @click="scroll(1)"><ui-icon name="right"></ui-icon></button>
   </div>
   <div ref="track" class="item-grid" :class="{ 'item-list': !carousel && layout === 'list', 'shelf-track': carousel, 'shelf-dragging': dragging, 'podium-grid': podium }"
     :data-podium-size="podium ? items.length : null" :style="podium ? { '--podium-columns': items.length } : null"
@@ -9,7 +9,7 @@
     @scroll.passive="updateScrollControls" @keydown.left.self.prevent="scroll(-1)" @keydown.right.self.prevent="scroll(1)"
     @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="endDrag" @lostpointercapture="endDrag"
     @pointerleave="leaveTrack" @dragstart="preventNativeDrag" @click.capture="preventDragClick">
-    <item-card v-for="(item, index) in items" :key="item.id" :item="item" :category="categories[item.category_id]" :preview="preview"
+    <item-card v-for="(item, index) in items" :key="item.id" :item="item" :category="categories[item.category_id]" :preview="preview" :examples-only="examplesOnly"
       :interested="!preview && item.user_interested" :count="preview ? 0 : item.booking_count" :pending="!!pending[item.id]"
       :priority="ranked ? index + rankOffset + 1 : null" :podium="podium" @details="$emit('details', item)" @interest="$emit('interest', item)"></item-card>
     <button v-if="carousel && page?.hasMore" class="shelf-page" type="button" :disabled="page.pending" @click="$emit('more')">

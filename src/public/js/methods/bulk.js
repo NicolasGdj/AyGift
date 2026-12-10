@@ -1,6 +1,33 @@
 import { apiFetch } from '../catalog-api.js';
+
+export function bulkExample(categoryId) {
+  return JSON.stringify([
+    {
+      name: 'Tasse en grès',
+      category_name: 'Maison',
+      category_description: 'Des idées pour la maison',
+      description: 'Une tasse en céramique, couleur sauge.',
+      price: 18.5,
+      link: 'https://example.com/tasse',
+      image: null,
+      owned: false,
+      last_interest_date: '2025-12-01T10:00:00Z'
+    },
+    {
+      name: 'Carnet de voyage',
+      ...(categoryId ? { category_id: categoryId } : { category_name: 'Maison' }),
+      owned: true
+    }
+  ], null, 2);
+}
+
 export const bulkMethods = {
-  openBulkImport() { this.showBulkImport = true; this.bulkImportResult = null; this.bulkJson = ''; },
+  openBulkImport() {
+    this.showBulkImport = true;
+    this.bulkImportResult = null;
+    this.bulkCopyStatus = '';
+    this.bulkJson = '';
+  },
   closeBulkImport() { this.showBulkImport = false; },
   async submitBulkJson() {
     if (!this.bulkJson.trim()) return;
@@ -18,17 +45,25 @@ export const bulkMethods = {
       } else { this.showNotification(data.error || 'Erreur import', 'error'); }
     } catch (error) { this.showNotification('Erreur réseau import', 'error'); }
   },
+  async copyBulkExample() {
+    const example = this.$refs.bulkExample;
+    try {
+      await navigator.clipboard.writeText(this.bulkExampleJson);
+      if (this.$refs.bulkExample === example) this.bulkCopyStatus = 'Modèle copié.';
+    } catch {
+      if (this.$refs.bulkExample !== example) return;
+      example.focus();
+      const range = document.createRange();
+      range.selectNodeContents(example);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      this.bulkCopyStatus = 'Modèle sélectionné. Copiez-le depuis votre appareil.';
+    }
+  },
   fillBulkExample() {
-    this.bulkJson = `[
-  {
-    "name": "Nintendo Switch",
-    "category_name": "Gaming",
-    "description": "Console portable polyvalente",
-    "price": 299.99,
-    "link": "https://example.com/switch",
-    "image": "https://example.com/switch.jpg",
-    "owned": false
-  }
-]`;
+    if (this.bulkJson.trim()) return;
+    this.bulkJson = this.bulkExampleJson;
+    this.$nextTick(() => this.$refs.bulkInput?.focus());
   }
 };

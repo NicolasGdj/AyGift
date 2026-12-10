@@ -1,4 +1,4 @@
-<dialog v-if="showCategoryForm" v-modal class="modal" aria-labelledby="category-form-title" closedby="any" @cancel.prevent="closeCategoryForm">
+<dialog v-if="showCategoryForm" v-modal class="modal" aria-labelledby="category-form-title" @cancel.prevent="!categorySaving && closeCategoryForm()">
   <form class="modal-form" @submit.prevent="saveCategory">
     <h2 id="category-form-title">{{ editingCategory ? 'Modifier la catégorie' : 'Nouvelle catégorie' }}</h2>
     <div class="input-group">
@@ -9,16 +9,20 @@
       <label for="category-description">Description</label>
       <textarea id="category-description" v-model="categoryForm.description"></textarea>
     </div>
+    <p v-if="categorySaveError" class="error-text" role="alert">{{ categorySaveError }}</p>
     <div class="modal-buttons">
-      <button type="submit" class="btn btn-primary">Enregistrer</button>
-      <button type="button" class="btn back-btn" @click="closeCategoryForm">Annuler</button>
+      <button type="submit" class="btn btn-primary" :disabled="categorySaving">{{ categorySaving ? 'Enregistrement…' : 'Enregistrer' }}</button>
+      <button type="button" class="btn back-btn" :disabled="categorySaving" @click="closeCategoryForm">Annuler</button>
     </div>
   </form>
 </dialog>
 
 <dialog v-if="showItemForm" v-modal class="modal item-editor" aria-labelledby="item-form-title" @cancel.prevent="closeItemForm">
   <form class="modal-form" @submit.prevent="saveItem">
-    <h2 id="item-form-title">{{ editingItem ? 'Modifier l’article' : 'Nouvel article' }}</h2>
+    <div class="dialog-heading">
+      <h2 id="item-form-title">{{ editingItem ? 'Modifier l’article' : 'Nouvel article' }}</h2>
+      <button type="button" class="btn back-btn icon-button" aria-label="Fermer" :disabled="itemSaving" @click="closeItemForm"><ui-icon name="close"></ui-icon></button>
+    </div>
     <fieldset class="editor-fields" :disabled="itemSaving">
       <div class="input-group">
         <label for="item-name">Nom</label>
@@ -27,57 +31,70 @@
       <div class="editor-columns">
         <div class="input-group">
           <label for="item-category">Catégorie</label>
-          <select id="item-category" v-model="itemForm.category_id" required>
-            <option disabled :value="null">Choisir une catégorie</option>
-            <option v-for="cat in categoryList" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
-          </select>
+          <div class="category-picker">
+            <select id="item-category" v-model="itemForm.category_id" required>
+              <option disabled :value="null">Choisir une catégorie</option>
+              <option v-for="cat in categoryList" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
+            </select>
+            <button type="button" class="btn back-btn icon-button" aria-label="Créer une catégorie" title="Créer une catégorie"
+              @click="closeCategoryForm(); showCategoryForm = true"><ui-icon name="plus"></ui-icon></button>
+          </div>
         </div>
         <div class="input-group">
           <label for="item-price">Prix (€)</label>
           <input id="item-price" type="number" min="0" step="0.01" v-model="itemForm.price">
         </div>
       </div>
-      <div v-if="!categoryList.length" class="actions">
-        <button class="btn back-btn btn-small" type="button" @click="showCategoryForm = true">Créer la première catégorie</button>
-      </div>
-
-      <div class="image-editor">
-        <label for="item-file" class="image-drop" :class="{ 'drag-active': imageDragging }"
-          @dragover.prevent="imageDragging = !itemSaving" @dragleave.prevent="imageDragging = false" @drop.prevent="!itemSaving && dropImage($event)">
-          <strong>{{ imageSource || itemForm.image ? 'Choisir une autre image' : 'Choisir une image' }}</strong>
-          <span class="hint">ou déposer un fichier ici</span>
-          <input id="item-file" ref="imagePicker" type="file" accept="image/*" class="sr-only" @change="pickImage($event.target.files[0]); $event.target.value = ''">
-        </label>
-        <p v-if="imageLoading" class="hint" role="status">Préparation de l’image…</p>
-        <p v-if="imageError" class="error-text" role="alert">{{ imageError }}</p>
-        <div v-if="imageSource || itemForm.image" class="image-preview">
-          <canvas v-if="imageSource" ref="imageCanvas" role="img" aria-label="Aperçu de l’image recadrée"></canvas>
-          <product-photo v-else :src="itemForm.image" eager @unavailable="imageError = 'Impossible d’afficher cette image.'"></product-photo>
-        </div>
-        <div v-if="imageSource" class="crop-tools">
-          <div class="actions">
-            <label for="crop-ratio">Format</label>
-            <select id="crop-ratio" v-model="imageRatio" @change="drawImageCrop()">
-              <option value="original">Original</option><option value="square">Carré</option>
-              <option value="landscape">Paysage</option><option value="portrait">Portrait</option>
-            </select>
-            <button type="button" class="btn back-btn btn-small" @click="rotateImage">Pivoter</button>
+      <div class="input-group"><label for="item-link">Lien du produit <span class="hint">(facultatif)</span></label><input id="item-link" type="text" inputmode="url" v-model.trim="itemForm.link" placeholder="https://…"></div>
+      <details class="editor-options" :open="!!itemForm.image || !!imageSource">
+        <summary>Image</summary>
+        <div class="image-editor">
+          <label for="item-file" class="image-drop" :class="{ 'drag-active': imageDragging }"
+            @dragover.prevent="imageDragging = !itemSaving" @dragleave.prevent="imageDragging = false" @drop.prevent="!itemSaving && dropImage($event)">
+            <strong>{{ imageSource || itemForm.image ? 'Choisir une autre image' : 'Choisir une image' }}</strong>
+            <span class="hint">ou déposer un fichier ici</span>
+            <input id="item-file" ref="imagePicker" type="file" accept="image/*" class="sr-only" @change="pickImage($event.target.files[0]); $event.target.value = ''">
+          </label>
+          <p v-if="imageLoading" class="hint" role="status">Préparation de l’image…</p>
+          <p v-if="imageError" class="error-text" role="alert">{{ imageError }}</p>
+          <div v-if="imageSource" class="crop-tools">
+            <p id="crop-instructions" class="hint">Glissez la photo pour la déplacer et pincez pour zoomer.</p>
+            <span id="crop-keyboard" class="sr-only">Au clavier, utilisez les flèches pour déplacer la photo, et plus ou moins pour zoomer.</span>
+            <div class="crop-stage">
+              <div class="crop-frame" :class="{ 'crop-active': imageCropActive }" :style="{ '--crop-ratio': imageFrameRatio }"
+                tabindex="0" role="group" aria-label="Cadre de recadrage" aria-describedby="crop-instructions crop-keyboard"
+                @pointerdown="startImageGesture" @pointermove="moveImageGesture" @pointerup="endImageGesture"
+                @pointercancel="endImageGesture" @lostpointercapture="endImageGesture" @keydown="useImageCropKeys">
+                <canvas ref="imageCanvas" aria-hidden="true"></canvas>
+              </div>
+            </div>
+            <label for="crop-zoom" class="crop-zoom">Zoom
+              <input id="crop-zoom" type="range" min="1" max="4" step="0.01" :value="imageZoom" @input="transformImageCrop(Number($event.target.value))">
+            </label>
+            <div class="actions">
+              <label for="crop-ratio">Format</label>
+              <select id="crop-ratio" v-model="imageRatio" @change="queueImageCrop">
+                <option value="original">Original</option><option value="square">Carré</option>
+                <option value="landscape">Paysage</option><option value="portrait">Portrait</option>
+              </select>
+              <button type="button" class="btn back-btn btn-small" @click="rotateImage"><ui-icon name="rotate"></ui-icon> Pivoter</button>
+              <button type="button" class="btn back-btn btn-small" @click="resetImageCrop">Réinitialiser</button>
+            </div>
           </div>
-          <label>Zoom<input aria-label="Zoom" type="range" min="0.25" max="4" step="0.05" v-model.number="imageZoom" @input="$nextTick(drawImageCrop)"></label>
-          <label>Horizontal<input aria-label="Position horizontale" type="range" min="0" max="100" v-model.number="imageX" @input="$nextTick(drawImageCrop)"></label>
-          <label>Vertical<input aria-label="Position verticale" type="range" min="0" max="100" v-model.number="imageY" @input="$nextTick(drawImageCrop)"></label>
+          <div v-else-if="itemForm.image" class="image-preview">
+            <product-photo :src="itemForm.image" eager @unavailable="imageError = 'Impossible d’afficher cette image.'"></product-photo>
+          </div>
+          <div v-if="imageSource || itemForm.image" class="actions">
+            <button v-if="!imageSource" type="button" class="btn back-btn btn-small" @click="loadImageSource(itemForm.image)">Recadrer</button>
+            <button type="button" class="btn back-btn btn-small" @click="removeItemImage">Retirer l’image</button>
+          </div>
+          <div class="input-group"><label for="item-image">Lien de l’image</label><input id="item-image" type="text" inputmode="url" v-model.trim.lazy="itemForm.image" @change="resetImage" placeholder="https://…"></div>
         </div>
-        <div v-if="imageSource || itemForm.image" class="actions">
-          <button v-if="!imageSource" type="button" class="btn back-btn btn-small" @click="loadImageSource(itemForm.image)">Recadrer</button>
-          <button type="button" class="btn back-btn btn-small" @click="removeItemImage">Retirer l’image</button>
-        </div>
-      </div>
+      </details>
 
       <details class="editor-options">
-        <summary>Description, liens et possession</summary>
+        <summary>Description et statut</summary>
         <div class="input-group"><label for="item-description">Description</label><textarea id="item-description" v-model="itemForm.description"></textarea></div>
-        <div class="input-group"><label for="item-link">Lien du produit</label><input id="item-link" type="text" inputmode="url" v-model.trim="itemForm.link" placeholder="https://…"></div>
-        <div class="input-group"><label for="item-image">Lien de l’image</label><input id="item-image" type="text" inputmode="url" v-model.trim.lazy="itemForm.image" @change="resetImage" placeholder="https://…"></div>
         <label><input type="checkbox" v-model="itemForm.owned"> Je possède déjà cet article</label>
       </details>
     </fieldset>
@@ -86,12 +103,13 @@
     <div class="modal-buttons editor-footer">
       <button type="submit" class="btn btn-primary" :disabled="itemSaving || imageLoading">{{ itemSaving ? 'Enregistrement…' : editingItem ? 'Enregistrer' : 'Ajouter' }}</button>
       <button v-if="!editingItem" type="submit" value="continue" class="btn back-btn" :disabled="itemSaving || imageLoading">Ajouter et continuer</button>
-      <button type="button" class="btn back-btn" :disabled="itemSaving" @click="closeItemForm">Fermer</button>
     </div>
   </form>
 </dialog>
 
-<dialog v-if="selectedItem" v-modal class="modal detail-modal" aria-labelledby="item-detail-title" closedby="any" @cancel.prevent="closeItemDetail">
+<dialog v-if="selectedItem" v-modal class="modal detail-modal" aria-labelledby="item-detail-title" @cancel.prevent="closeItemDetail"
+  :style="previewTheme" :data-draft-preview="isDraftPreview || null">
+  <button type="button" class="btn back-btn icon-button detail-close" aria-label="Fermer" @click="closeItemDetail" autofocus><ui-icon name="close"></ui-icon></button>
   <product-photo :src="selectedItem.image" eager class="item-image-large"></product-photo>
   <div class="detail-content">
     <div class="item-header">
@@ -99,13 +117,13 @@
       <span v-if="selectedItem.price != null && selectedItem.price !== ''" class="item-price-badge">{{ formatPrice(selectedItem.price) }}</span>
     </div>
     <p v-if="selectedItem.owned" class="hint">Déjà possédé</p>
-    <reservation-badge v-if="!isAdmin && !selectedItem.owned" :count="selectedItem.booking_count" :interested="selectedItem.user_interested"></reservation-badge>
-    <p v-if="selectedItem.last_interest_date && !selectedItem.owned" class="item-date">Envie renouvelée le {{ formatDate(selectedItem.last_interest_date) }}</p>
+    <reservation-badge v-if="!isAdmin && !selectedItem.owned && guestView !== 'avoid'" :count="selectedItem.booking_count" :interested="selectedItem.user_interested"></reservation-badge>
+    <p v-if="selectedItem.last_interest_date && !selectedItem.owned && guestView !== 'avoid'" class="item-date">Envie renouvelée le {{ formatDate(selectedItem.last_interest_date) }}</p>
     <p v-if="selectedItem.description" class="item-description">{{ selectedItem.description }}</p>
     <div v-if="selectedItem.link">
       <a :href="selectedItem.link" target="_blank" rel="noopener" class="item-link">Voir le produit</a>
     </div>
-    <section v-if="!isAdmin && !selectedItem.owned && (itemReservations.length || reservationLoading || reservationError)" class="reservation-details" aria-labelledby="item-reservations-title">
+    <section v-if="!isAdmin && !selectedItem.owned && guestView !== 'avoid' && (itemReservations.length || reservationLoading || reservationError)" class="reservation-details" aria-labelledby="item-reservations-title">
       <h3 id="item-reservations-title">Réservations</h3>
       <p v-if="reservationLoading" class="hint" role="status">Chargement des réservations…</p>
       <div v-else-if="reservationError" class="actions">
@@ -121,20 +139,24 @@
       </ul>
     </section>
     <div class="detail-actions">
-      <button v-if="publicView && !selectedItem.owned" type="button" class="btn back-btn btn-small" :disabled="isAdmin || reservationLoading || !!pendingInterests[selectedItem.id]" @click="toggleInterest(selectedItem)">
+      <button v-if="publicView && !selectedItem.owned && guestView !== 'avoid'" type="button" class="btn back-btn btn-small" :disabled="isAdmin || reservationLoading || !!pendingInterests[selectedItem.id]" @click="toggleInterest(selectedItem)">
         {{ isAdmin ? 'Réserver' : selectedItem.user_interested ? 'Retirer ma réservation' : selectedItem.booking_count > 0 ? 'Réserver aussi' : 'Réserver' }}
       </button>
       <template v-if="!publicView">
-        <button type="button" class="btn btn-primary btn-small" @click="editItem(selectedItem)">Modifier</button>
-        <button type="button" class="btn back-btn btn-small" @click="editItem(selectedItem, true)">Dupliquer</button>
-        <button v-if="!selectedItem.owned" type="button" class="btn back-btn btn-small" @click="renewInterest(selectedItem)">Renouveler l’envie</button>
-        <button v-if="selectedItem.owned" type="button" class="btn back-btn btn-small" :disabled="!!pendingReactivations[selectedItem.id]"
+        <button type="button" class="btn btn-primary" @click="editItem(selectedItem)"><ui-icon name="edit"></ui-icon> Modifier</button>
+        <button v-if="selectedItem.owned" type="button" class="btn back-btn" :disabled="!!pendingReactivations[selectedItem.id]"
           @click="reactivateItem(selectedItem)">J’en veux encore !</button>
-        <button v-else type="button" class="btn back-btn btn-small" @click="markOwned(selectedItem)">Marquer comme possédé</button>
-        <button type="button" class="btn back-btn btn-small" @click="resetAllBookings(selectedItem)">Effacer les réservations de cet article</button>
-        <button type="button" class="btn btn-danger btn-small" @click="deleteItem(selectedItem)">Supprimer l’article</button>
+        <details class="action-menu" v-menu>
+          <summary class="btn back-btn icon-button" aria-label="Autres actions de l’article"><ui-icon name="more"></ui-icon></summary>
+          <div class="action-menu-items">
+            <button type="button" @click="$event.currentTarget.closest('details').open = false; editItem(selectedItem, true)">Dupliquer</button>
+            <button v-if="!selectedItem.owned" type="button" @click="$event.currentTarget.closest('details').open = false; renewInterest(selectedItem)">Renouveler l’envie</button>
+            <button v-if="!selectedItem.owned" type="button" @click="$event.currentTarget.closest('details').open = false; markOwned(selectedItem)">Marquer comme possédé</button>
+            <button type="button" @click="$event.currentTarget.closest('details').open = false; resetAllBookings(selectedItem)">Effacer les réservations</button>
+            <button type="button" class="menu-danger" @click="$event.currentTarget.closest('details').open = false; deleteItem(selectedItem)">Supprimer l’article</button>
+          </div>
+        </details>
       </template>
-      <button type="button" class="btn back-btn" @click="closeItemDetail" autofocus>Fermer</button>
     </div>
   </div>
 </dialog>

@@ -3,7 +3,8 @@ import { readSiteSettings } from '../dao/siteSettings.js';
 import { authenticateToken } from '../middleware/auth.js';
 import {
   adminTabLabels, defaultSettings, guestTabLabels, legacyProfileCategories, maxFeaturedIds,
-  maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows, maxTabIntroLength, maxTabTitleLength, publicSiteSettings
+  maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows, maxRouletteButtonLength, maxTabIntroLength, maxTabTitleLength, publicSiteSettings,
+  rouletteSpeeds, rouletteStyles
 } from '../public/js/settings.js';
 import { styleOptions } from '../public/js/themes.js';
 
@@ -34,6 +35,16 @@ function cleanAppearance(submitted, current) {
   return { ...styles, monogram: monogram.trim(), footer: footer.trim(), showGreeting };
 }
 
+function cleanRoulette(submitted, current) {
+  if (!submitted || typeof submitted !== 'object' || Array.isArray(submitted)) return null;
+  if (!Object.keys(submitted).every(key => Object.hasOwn(defaultSettings.roulette, key))) return null;
+  const { style, speed, buttonLabel, unreservedOnly } = { ...current, ...submitted };
+  if (typeof style !== 'string' || !Object.hasOwn(rouletteStyles, style) ||
+      typeof speed !== 'string' || !Object.hasOwn(rouletteSpeeds, speed) ||
+      !validText(buttonLabel, maxRouletteButtonLength) || typeof unreservedOnly !== 'boolean') return null;
+  return { style, speed, buttonLabel: buttonLabel.trim(), unreservedOnly };
+}
+
 function validProfileBlock(block) {
   switch (block?.type) {
     case 'text': return validTitle(block.text, 1500);
@@ -55,6 +66,8 @@ function cleanProfileBlock(block) {
     case 'colors': return { type, colors: block.colors.map(cleanColorRow) };
   }
 }
+
+const validBlocks = blocks => validList(blocks, validProfileBlock);
 
 const cleanRow = ({ label, value }) => ({ label: label.trim(), value: value.trim() });
 const cleanColorRow = ({ label, hex }) => ({ label: label.trim(), hex: hex.toLowerCase() });
@@ -91,6 +104,7 @@ router.put('/', authenticateToken, express.json({ limit: '256kb' }), async (req,
     featuredTitle = current.featuredTitle,
     favoriteColors = current.favoriteColors, avoidEnabled = current.avoidEnabled, avoidIntro = current.avoidIntro,
     avoidGroups = current.avoidGroups, rouletteEnabled = current.rouletteEnabled,
+    roulette: submittedRoulette = current.roulette,
     guestTabTitles = current.guestTabTitles, adminTabTitles = current.adminTabTitles, guestTabIntros = current.guestTabIntros,
     appearance: submittedAppearance = current.appearance,
     profileCategories = current.profileCategories ?? undefined
@@ -99,7 +113,8 @@ router.put('/', authenticateToken, express.json({ limit: '256kb' }), async (req,
   const adminTitles = cleanTabText(adminTabTitles, adminTabLabels, maxTabTitleLength);
   const guestIntros = cleanTabText(guestTabIntros, guestTabLabels, maxTabIntroLength);
   const appearance = cleanAppearance(submittedAppearance, current.appearance);
-  if (!appearance || !guestIntros || !colorKeys.every(key => validColor(colors[key])) ||
+  const roulette = cleanRoulette(submittedRoulette, current.roulette);
+  if (!appearance || !roulette || !guestIntros || !colorKeys.every(key => validColor(colors[key])) ||
       !validIds(categoryOrder) || !['bar', 'sidebar'].includes(categoryLayout) ||
       !['carousel', 'grid', 'list'].includes(categoryItemsLayout) || !['podium', 'classic'].includes(featuredLayout) ||
       !['grid', 'list'].includes(catalogLayout) || typeof featuredEnabled !== 'boolean' ||
@@ -112,11 +127,12 @@ router.put('/', authenticateToken, express.json({ limit: '256kb' }), async (req,
       !welcome.siteName.trim() || !welcome.guestButton.trim() || !welcome.adminButton.trim() || !welcome.loginTitle.trim() ||
       !validList(sizes, validRow) || !validList(favoriteColors, validColorRow) || !guestTitles || !adminTitles ||
       (profileCategories !== undefined && !validList(profileCategories, category => category && validTitle(category.title, 80) &&
-        validText(category.intro, 1500) && validList(category.blocks, validProfileBlock))) ||
+        validText(category.intro, 1500) && validBlocks(category.blocks))) ||
       typeof avoidEnabled !== 'boolean' || !validText(avoidIntro, 500) ||
       !Array.isArray(avoidGroups) || avoidGroups.length > maxPreferenceRows ||
       !avoidGroups.every(group => group && validText(group.title, 80) && group.title.trim() &&
-        validText(group.description, 500) && validText(group.examples, 800)) ||
+        validText(group.description, 500) && validText(group.examples, 800) &&
+        (group.blocks === undefined || validBlocks(group.blocks))) ||
       typeof rouletteEnabled !== 'boolean') {
     return res.status(400).json({ error: 'Réglages invalides.' });
   }
@@ -143,10 +159,12 @@ router.put('/', authenticateToken, express.json({ limit: '256kb' }), async (req,
     adminTabTitles: adminTitles,
     avoidEnabled,
     avoidIntro: avoidIntro.trim(),
-    avoidGroups: avoidGroups.map(({ title, description, examples }) => ({
-      title: title.trim(), description: description.trim(), examples: examples.trim()
+    avoidGroups: avoidGroups.map(({ title, description, examples, blocks }) => ({
+      title: title.trim(), description: description.trim(), examples: examples.trim(),
+      ...(blocks?.length ? { blocks: blocks.map(cleanProfileBlock) } : {})
     })),
     rouletteEnabled,
+    roulette,
     welcome: Object.fromEntries(Object.keys(welcomeLimits).map(key => [key, welcome[key].trim()]))
   };
   settings.profileCategories = profileCategories?.map(({ title, intro, blocks }) => ({

@@ -1,5 +1,5 @@
 import express from 'express';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import apiRouter from './api.js';
@@ -8,11 +8,17 @@ import { openSas } from './dao/sas.js';
 import { JWT_SECRET, SAS_JWT_SECRET, SAS_LOCAL_SETUP } from './middleware/auth.js';
 import { createSasRoutes } from './routes/sas.js';
 import { resolveSuperAdminOtpSecret } from './otpSecretFile.js';
+import { demoOwner, seedDemoCatalog, seedSasDemo } from './demo/catalog.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(directory, 'public');
 const viewsDir = path.join(directory, 'views');
 const mode = (process.env.APP_MODE || 'standalone').toLowerCase();
+const demo = process.env.NODE_ENV === 'development' && (
+  (mode === 'standalone' && !process.env.DATABASE_PATH) ||
+  (mode === 'sas' && !process.env.SAS_DATA_DIR && SAS_LOCAL_SETUP)
+);
+const demoDir = path.resolve('./data/demo');
 const app = express();
 const port = process.env.PORT || 3000;
 const noStore = (_req, res, next) => {
@@ -49,9 +55,17 @@ app.get('/vendor/vue.js', (_req, res) => {
 });
 
 async function configureStandalone() {
-  const catalog = await openCatalog(process.env.DATABASE_PATH || './database.sqlite');
-  catalog.owner = process.env.OWNER || 'Owner';
-  catalog.images = { directory: path.join(publicDir, 'images', 'uploads'), urlPrefix: '/images/uploads/' };
+  if (demo) await mkdir(demoDir, { recursive: true });
+  const catalog = await openCatalog(demo ? path.join(demoDir, 'catalog.sqlite') : process.env.DATABASE_PATH || './database.sqlite');
+  catalog.owner = process.env.OWNER || (demo ? demoOwner : 'Owner');
+  catalog.images = {
+    directory: demo ? path.join(demoDir, 'uploads') : path.join(publicDir, 'images', 'uploads'),
+    urlPrefix: '/images/uploads/'
+  };
+  if (demo) {
+    await seedDemoCatalog(catalog);
+    app.use(catalog.images.urlPrefix, express.static(catalog.images.directory, { fallthrough: false, index: false }));
+  }
   app.use(express.urlencoded({ extended: true }));
   app.use('/api', (req, _res, next) => {
     req.catalog = catalog;
@@ -65,12 +79,13 @@ async function configureSas() {
   if (!SAS_LOCAL_SETUP && (SAS_JWT_SECRET === JWT_SECRET || Buffer.byteLength(SAS_JWT_SECRET) < 32 || !adminSecret)) {
     throw new Error('SAS requires its own SAS_JWT_SECRET (32 bytes or more) and a Base32 SuperAdmin secret in SAS_ADMIN_TOTP_SECRET or .2fa-secret.json.');
   }
-  const dataDir = path.resolve(process.env.SAS_DATA_DIR || './data/sas');
+  const dataDir = demo ? path.join(demoDir, 'sas') : path.resolve(process.env.SAS_DATA_DIR || './data/sas');
   const fromPublic = path.relative(publicDir, dataDir);
   if (!fromPublic || (!fromPublic.startsWith(`..${path.sep}`) && fromPublic !== '..' && !path.isAbsolute(fromPublic))) {
     throw new Error('SAS_DATA_DIR must be outside the public directory.');
   }
   const sas = await openSas(dataDir);
+  if (demo) await seedSasDemo(sas);
   const routes = createSasRoutes(sas, adminSecret);
   const homeTemplate = await readFile(path.join(viewsDir, 'sas-home.html'), 'utf8');
   if (process.env.SAS_TRUST_PROXY) app.set('trust proxy', process.env.SAS_TRUST_PROXY);
@@ -150,9 +165,12 @@ try {
     if (status === 500) console.error(error);
     res.status(status).json({ error: status === 500 ? 'Service indisponible.' : 'Requête invalide.' });
   });
-  const server = app.listen(port, () => {
+  const server = app.listen(port, demo ? '127.0.0.1' : undefined, () => {
     const address = server.address();
     console.log(`AyGift (${mode}) listening on port ${typeof address === 'string' ? address : address.port}`);
+    if (demo && typeof address !== 'string') {
+      console.log(`Démo locale http://127.0.0.1:${address.port}${mode === 'sas' ? '/demo' : '/'}`);
+    }
   });
 } catch (error) {
   console.error('Unable to start AyGift:', error.message);

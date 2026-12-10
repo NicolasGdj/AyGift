@@ -7,21 +7,26 @@ const palette = (name, accent, background, surface, text, reservation) => ({
   name, colors: { accent, background, surface, text, reservation }
 });
 
+export const legacyDefaultColors = palette('Prune', '#713c58', '#f7f5fa', '#ffffff', '#241c2b', '#21665a').colors;
+
 export const palettes = [
-  palette('Prune', '#713c58', '#f7f5fa', '#ffffff', '#241c2b', '#21665a'),
-  palette('Sauge', '#3f654b', '#edf3ee', '#fffefa', '#1d3025', '#335e57'),
-  palette('Terracotta', '#9c4937', '#faf0e8', '#fffaf5', '#3b2720', '#52694a'),
-  palette('Océan', '#236384', '#eaf3f8', '#fafdff', '#173243', '#1a6a64'),
-  palette('Lavande', '#655089', '#f3eef9', '#fffcff', '#2c2340', '#54548b'),
-  palette('Pétale', '#963e61', '#fbeef2', '#fffbfc', '#3c2030', '#566849'),
-  palette('Sable', '#815025', '#f5eee2', '#fffdf8', '#35291e', '#536342'),
-  palette('Encre', '#384553', '#f0f3f5', '#ffffff', '#212b33', '#34665e'),
-  palette('Minuit', '#9db9fb', '#141b2a', '#202a3d', '#eff3fa', '#8ad4c4'),
-  palette('Forêt nocturne', '#a8d58f', '#17221c', '#24332a', '#edf5e9', '#e6bb83')
+  palette('Azur', '#174fc4', '#eaf2fe', '#ffffff', '#172744', '#234b83'),
+  palette('Sauge', '#3d654c', '#edf3ee', '#ffffff', '#21352a', '#365747'),
+  palette('Argile', '#98462e', '#fbf0e9', '#fffcf8', '#3b2720', '#833e28'),
+  palette('Lagon', '#17636d', '#e9f4f4', '#ffffff', '#16373e', '#235760'),
+  palette('Lavande', '#65449b', '#f3effa', '#fffcff', '#2e2444', '#604687'),
+  palette('Pétale', '#9b4262', '#fbeef2', '#fffbfc', '#3b2530', '#7e3652'),
+  palette('Sable', '#795127', '#f7f0e5', '#fffdf8', '#362c24', '#694925'),
+  palette('Ardoise', '#41546c', '#f0f3f7', '#ffffff', '#233043', '#3b5068'),
+  palette('Miel', '#795410', '#faf3dd', '#fffdf7', '#392d19', '#6c4a0d'),
+  palette('Menthe', '#23694f', '#eaf7f0', '#fbfffc', '#1a382d', '#2a5b47'),
+  palette('Pêche', '#9b482c', '#fff1e9', '#fffdfb', '#41291f', '#823c26'),
+  palette('Glycine', '#82476f', '#f7edf5', '#fffcfe', '#3c2638', '#703b60')
 ];
 
 export const styleOptions = {
   typography: { label: 'Titres', values: { modern: 'Moderne', serif: 'Éditoriale', rounded: 'Arrondie', mono: 'Monospace' } },
+  sectionAlignment: { label: 'Alignement des titres de section', values: { center: 'Centrés', left: 'À gauche' } },
   corners: { label: 'Angles', values: { subtle: 'Discrets', soft: 'Arrondis', round: 'Très arrondis' } },
   density: { label: 'Espacement', values: { compact: 'Compact', balanced: 'Équilibré', airy: 'Aéré' } },
   width: { label: 'Largeur de page', values: { narrow: 'Resserrée', standard: 'Standard', wide: 'Large' } },
@@ -76,6 +81,8 @@ export function themeStyles(colors, appearance) {
     '--space': densitySizes[appearance.density],
     '--page-width': pageWidths[appearance.width],
     '--photo-ratio': photoRatios[appearance.photos],
+    '--section-align': appearance.sectionAlignment === 'left' ? 'start' : 'center',
+    '--section-marker-margin': appearance.sectionAlignment === 'left' ? '0' : 'auto',
     '--card-border': appearance.cards === 'outline' ? 'var(--line)' : 'transparent',
     '--card-shadow': appearance.cards === 'shadow' ? 'var(--shadow)' : 'none',
     ...headingStyles[appearance.typography]

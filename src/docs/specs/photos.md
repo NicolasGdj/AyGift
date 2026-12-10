@@ -1,0 +1,18 @@
+# Photos
+
+## Upload and cropping
+
+- The administrator can select a file, drop it from a desktop, or enter an image URL. An existing photo can be replaced or removed.
+- The crop frame supports dragging and two-finger pinch gestures. A zoom slider and keyboard controls provide alternatives. A crop grid guides positioning.
+- The available formats are **Original**, **Square**, **Landscape**, and **Portrait**. The user can rotate the photo and reset the crop. The saved photo matches the crop preview.
+- Unreadable or oversized files produce an actionable message. If a remote image blocks cropping, the interface suggests choosing a file from the device.
+
+## Fallback illustration
+
+- A missing or inaccessible photo displays the **Mystery item** SVG, a package with a question mark in the active theme colors.
+- The same fallback appears on cards, item details, carousels, admin thumbnails, and Roulette. Valid photos display as usual.
+
+## Acceptance checks
+
+- Pinch, drag, rotate, and save a photo on a phone. Reopen the item to verify the saved crop.
+- Test a broken URL and an item without a photo, then switch between two light themes.

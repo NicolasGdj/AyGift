@@ -9,11 +9,11 @@
   <script defer src="/js/sas-admin.js"></script>
 </head>
 <body>
-  <main id="sas-admin" class="welcome-screen" v-cloak>
+  <main id="sas-admin" class="welcome-screen" :class="{ 'sas-admin-signed-in': token }" v-cloak>
     <section class="welcome-content sas-admin-content">
       <div class="brand">AyGift</div>
       <h1>Administration</h1>
-      <form v-if="!token" class="welcome-copy" method="post" @submit.prevent="login">
+      <form v-if="!token" class="welcome-copy view-enter" method="post" @submit.prevent="login">
         <div class="input-group">
           <label for="superadmin-code">Code SuperAdmin</label>
           <input id="superadmin-code" name="code" type="password" class="otp-input" inputmode="numeric"
@@ -51,9 +51,12 @@
                 </select>
               </div>
               <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="openCatalog(account)">Gérer la liste</button>
-              <button type="button" class="btn btn-small back-btn" :disabled="busy"
-                :aria-label="'Réinitialiser le mot de passe de ' + account.name"
-                @click="selectPasswordReset(account)">Réinitialiser le mot de passe</button>
+              <details class="action-menu" @keydown.esc.stop="$event.currentTarget.open = false">
+                <summary class="btn back-btn icon-button" :aria-label="'Autres actions pour ' + account.name">•••</summary>
+                <div class="action-menu-items">
+                  <button type="button" :disabled="busy" @click="$event.currentTarget.closest('details').open = false; selectPasswordReset(account)">Réinitialiser le mot de passe</button>
+                </div>
+              </details>
             </div>
           </li>
         </ul>
@@ -62,9 +65,9 @@
           <h2>Réinitialiser le mot de passe de {{ resetAccount.name }}</h2>
           <div class="input-group">
             <label for="reset-password">Nouveau mot de passe</label>
-            <input id="reset-password" ref="resetPassword" name="password" type="password" minlength="12" maxlength="256"
+            <input id="reset-password" ref="resetPassword" name="password" type="password" minlength="8" maxlength="256"
               autocomplete="new-password" aria-describedby="reset-password-help" required>
-            <p id="reset-password-help" class="hint">12 caractères minimum.</p>
+            <p id="reset-password-help" class="hint">8 caractères minimum.</p>
           </div>
           <div class="input-group">
             <label for="reset-password-confirmation">Confirmer le nouveau mot de passe</label>
@@ -83,38 +86,40 @@
           </div>
         </form>
 
-        <form v-else class="welcome-copy sas-account-form" method="post" @submit.prevent="save">
-          <h2>Créer un compte</h2>
-          <div class="input-group">
-            <label for="account-name">Nom affiché</label>
-            <input id="account-name" v-model.trim="name" maxlength="80" required>
-          </div>
-          <div class="input-group">
-            <label for="account-slug">Adresse de la page</label>
-            <input id="account-slug" v-model.trim="slug" placeholder="kevin" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
-              maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="account-slug-help" required>
-            <p id="account-slug-help" class="hint">Lettres minuscules, chiffres et tirets. Exemple /kevin.</p>
-          </div>
-          <div class="input-group">
-            <label for="account-password">Mot de passe</label>
-            <input id="account-password" v-model="password" type="password" minlength="12" maxlength="256" autocomplete="new-password"
-              :required="!enableOtp" aria-describedby="account-password-help">
-            <p id="account-password-help" class="hint">12 caractères minimum. Vous pouvez aussi générer un code OTP.</p>
-          </div>
-          <div v-if="categories.length" class="input-group">
-            <label for="account-category">Catégorie</label>
-            <select id="account-category" v-model="accountCategory">
-              <option value="">Sans catégorie</option>
-              <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
-            </select>
-          </div>
-          <label><input type="checkbox" v-model="enableOtp"> Activer la connexion par OTP</label>
-          <div class="welcome-actions">
-            <button type="submit" class="btn btn-primary" :disabled="busy">Créer le compte</button>
-          </div>
-        </form>
-        <section class="welcome-copy sas-account-form">
-          <h2>Catégories</h2>
+        <details v-else class="panel appearance-details sas-admin-options">
+          <summary>Créer un compte</summary>
+          <form class="sas-category-form" method="post" @submit.prevent="save">
+            <div class="input-group">
+              <label for="account-name">Nom affiché</label>
+              <input id="account-name" v-model.trim="name" maxlength="80" required>
+            </div>
+            <div class="input-group">
+              <label for="account-slug">Adresse de la page</label>
+              <input id="account-slug" v-model.trim="slug" placeholder="kevin" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="account-slug-help" required>
+              <p id="account-slug-help" class="hint">Lettres minuscules, chiffres et tirets. Exemple /kevin.</p>
+            </div>
+            <div class="input-group">
+              <label for="account-password">Mot de passe</label>
+              <input id="account-password" v-model="password" type="password" minlength="8" maxlength="256" autocomplete="new-password"
+                :required="!enableOtp" aria-describedby="account-password-help">
+              <p id="account-password-help" class="hint">8 caractères minimum. Vous pouvez aussi générer un code OTP.</p>
+            </div>
+            <div v-if="categories.length" class="input-group">
+              <label for="account-category">Catégorie</label>
+              <select id="account-category" v-model="accountCategory">
+                <option value="">Sans catégorie</option>
+                <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
+              </select>
+            </div>
+            <label><input type="checkbox" v-model="enableOtp"> Activer la connexion par OTP</label>
+            <div class="welcome-actions">
+              <button type="submit" class="btn btn-primary" :disabled="busy">Créer le compte</button>
+            </div>
+          </form>
+        </details>
+        <details class="panel appearance-details sas-admin-options">
+          <summary>Catégories</summary>
           <ul v-if="categories.length" class="sas-account-list">
             <li v-for="category in categories" :key="category.id">
               <span class="sas-account-info">
@@ -141,7 +146,7 @@
               <button v-if="editingCategory" type="button" class="btn back-btn" :disabled="busy" @click="selectCategory(null)">Annuler</button>
             </div>
           </form>
-        </section>
+        </details>
         <p v-if="notice" role="status">{{ notice }}</p>
         <section v-if="setup" class="welcome-copy sas-otp-setup">
           <h2>QR code de {{ setup.name }}</h2>

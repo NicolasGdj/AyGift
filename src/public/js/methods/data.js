@@ -41,16 +41,34 @@ export const dataMethods = {
     this.clearFilters();
     window.scrollTo(0, 0);
   },
+  async fetchItemsByIds(ids) {
+    if (!ids.length) return [];
+    const params = new URLSearchParams({ ids: ids.join(','), limit: ids.length });
+    const response = await apiFetch(`/api/items?${params}`, { headers: this.guestHeaders(), cache: 'no-store' });
+    if (!response.ok) throw new Error('Articles indisponibles');
+    return response.json();
+  },
+  async fetchGuestHighlights(url) {
+    const response = await apiFetch(url, { headers: this.guestHeaders(), cache: 'no-store' });
+    if (!response.ok) throw new Error('Sélection indisponible');
+    return response.json();
+  },
+  async fetchFeaturedPreview({ featuredEnabled, featuredIds, featuredLimit }) {
+    if (!featuredEnabled) return [];
+    const items = await this.fetchItemsByIds(featuredIds);
+    const byId = new Map(items.filter(item => !item.owned).map(item => [item.id, item]));
+    return featuredIds.map(id => byId.get(id)).filter(Boolean).slice(0, featuredLimit);
+  },
   async loadGuestHighlights() {
     const request = ++this.featuredRequest;
-    const paths = { featuredItems: '/api/items/featured' };
-    if (this.settings.recentEnabled) paths.recentItems = `/api/items?recent=true&limit=${this.settings.recentLimit}`;
-    else this.recentItems = [];
-    await Promise.all(Object.entries(paths).map(async ([field, url]) => {
+    const settings = this.guestSettings;
+    const loads = {
+      featuredItems: this.isDraftPreview ? this.fetchFeaturedPreview(settings) : this.fetchGuestHighlights('/api/items/featured'),
+      recentItems: settings.recentEnabled ? this.fetchGuestHighlights(`/api/items?recent=true&limit=${settings.recentLimit}`) : []
+    };
+    await Promise.all(Object.entries(loads).map(async ([field, load]) => {
       try {
-        const response = await apiFetch(url, { headers: this.guestHeaders(), cache: 'no-store' });
-        if (!response.ok) throw new Error('Sélection indisponible');
-        const items = await response.json();
+        const items = await load;
         if (request === this.featuredRequest) this[field] = items;
       } catch {
         if (request === this.featuredRequest) this[field] = [];
@@ -77,20 +95,25 @@ export const dataMethods = {
       if (['profile', 'avoid', 'roulette'].includes(this.guestView)) return [];
       return this.homeShelves ? this.guestShelfKeys : [this.guestResultKey];
     }
-    return ['articles', 'featured', 'owned'].includes(this.adminView) || (this.adminView === 'profile' && this.profilePicker) ? ['articles'] : [];
+    return ['articles', 'owned'].includes(this.adminView) || this.featuredPicker || this.profilePicker ? ['articles'] : [];
   },
   async loadCatalog() {
     this.resetCatalog();
     if (this.publicView && this.guestView === 'roulette') return this.loadRoulette();
-    if (this.publicView && this.guestView === 'profile') return this.loadProfileItems(this.settings.profileCategories);
+    if (this.publicView && ['profile', 'avoid'].includes(this.guestView)) return this.loadProfileItems(this.guestPageSections);
     await Promise.all(this.catalogKeys().map(key => this.loadPage(key)));
   },
-  catalogParams(categoryId = this.selectedCategory) {
+  catalogScopeParams(categoryId = this.selectedCategory) {
     const params = new URLSearchParams();
     if (categoryId !== null) params.set('category_id', categoryId);
     if (this.searchQuery.trim()) params.set('search', this.searchQuery.trim());
+    return params;
+  },
+  catalogParams(categoryId) {
+    const params = this.catalogScopeParams(categoryId);
     if (this.priceMin !== '') params.set('priceMin', this.priceMin);
     if (this.priceMax !== '') params.set('priceMax', this.priceMax);
+    if (this.priceSort) params.set('priceSort', this.priceSort);
     return params;
   },
   async loadPage(key) {
@@ -101,9 +124,10 @@ export const dataMethods = {
     page.error = false;
     const categoryId = key.startsWith('category-') ? key.slice('category-'.length) : this.selectedCategory;
     const params = this.catalogParams(categoryId);
+    if (!this.publicView && ['articles', 'owned'].includes(this.adminView)) params.set('sort', 'added');
     params.set('offset', page.items.length);
     params.set('limit', pageSize + 1);
-    if (this.publicView || this.adminView !== 'profile') {
+    if (this.publicView || !this.profilePicker) {
       params.set('owned', String(key === 'owned' || (!this.publicView && this.adminView === 'owned')));
     }
     try {
@@ -119,12 +143,12 @@ export const dataMethods = {
       page.pending = false;
     }
   },
-  jumpToCategory(id) { document.getElementById(`shelf-${id}`)?.scrollIntoView({ block: 'start' }); },
   clearFilters() {
     this.searchQuery = '';
     this.selectedCategory = null;
     this.priceMin = '';
     this.priceMax = '';
+    this.priceSort = '';
   },
   editCategory(category) {
     this.editingCategory = category;
@@ -154,7 +178,10 @@ export const dataMethods = {
     }
   },
   async saveCategory() {
+    if (this.categorySaving) return;
     const editing = this.editingCategory;
+    this.categorySaving = true;
+    this.categorySaveError = '';
     try {
       const response = await apiFetch(editing ? `/api/categories/${editing.id}` : '/api/categories', {
         method: editing ? 'PUT' : 'POST',
@@ -163,17 +190,22 @@ export const dataMethods = {
       });
       if (!response.ok) throw new Error('Enregistrement impossible');
       const category = await response.json();
-      await this.loadCategories();
-      if (this.showItemForm && !editing) this.itemForm.category_id = category.id;
+      this.categories = editing ? this.categories.map(current => current.id === category.id ? category : current) : [...this.categories, category];
+      if (this.showItemForm && !editing) {
+        this.itemForm.category_id = category.id;
+      }
       this.closeCategoryForm();
       this.showNotification(editing ? 'Catégorie modifiée.' : 'Catégorie ajoutée.');
     } catch {
-      this.showNotification('Impossible d’enregistrer la catégorie.', 'error');
+      this.categorySaveError = 'Impossible d’enregistrer la catégorie.';
+    } finally {
+      this.categorySaving = false;
     }
   },
   closeCategoryForm() {
     this.showCategoryForm = false;
     this.editingCategory = null;
+    this.categorySaveError = '';
     this.categoryForm = { name: '', description: '' };
   }
 };

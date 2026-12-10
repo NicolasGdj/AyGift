@@ -1,11 +1,33 @@
 <main v-if="!showWelcome && isAdmin && !publicView" class="container admin-main">
+  <nav v-if="adminGroup === 'catalog'" class="admin-local-nav" aria-label="Gestion du catalogue">
+    <button v-for="view in ['articles', 'owned', 'categories']" :key="view" type="button" class="category-btn"
+      :aria-current="adminView === view ? 'page' : null" @click="changeAdminView(view)">{{ adminViews[view] }}</button>
+  </nav>
+  <nav v-if="adminGroup === 'pages' && adminView !== 'pages'" class="admin-local-nav" aria-label="Retour aux pages">
+    <button class="btn back-btn" type="button" @click="changeAdminView('pages')"><ui-icon name="left"></ui-icon>{{ adminViews.pages }}</button>
+  </nav>
+
   <div class="page-heading">
-    <h1>{{ adminViews[adminView] }}</h1>
+    <h1 ref="adminHeading" tabindex="-1">{{ adminViews[adminView] }}</h1>
     <div v-if="adminView === 'articles' || adminView === 'owned'" class="actions">
-      <button v-if="adminView === 'articles'" type="button" class="btn back-btn" @click="openBulkImport">Importer en JSON</button>
-      <button type="button" class="btn btn-primary" @click="addNewItem">Nouvel article</button>
+      <button type="button" class="btn btn-primary" @click="addNewItem"><ui-icon name="plus"></ui-icon> Nouvel article</button>
+      <details v-if="adminView === 'articles'" class="action-menu" v-menu>
+        <summary class="btn back-btn icon-button" aria-label="Autres actions du catalogue" title="Autres actions"><ui-icon name="more"></ui-icon></summary>
+        <div class="action-menu-items">
+          <button type="button" @click="$event.currentTarget.closest('details').open = false; openBulkImport()">Importer en JSON</button>
+          <button type="button" class="menu-danger" @click="$event.currentTarget.closest('details').open = false; resetAllBookings()">Effacer toutes les réservations</button>
+        </div>
+      </details>
     </div>
-    <button v-else-if="adminView === 'categories'" type="button" class="btn btn-primary" @click="closeCategoryForm(); showCategoryForm = true">Nouvelle catégorie</button>
+    <button v-else-if="adminView === 'categories'" type="button" class="btn btn-primary" @click="closeCategoryForm(); showCategoryForm = true"><ui-icon name="plus"></ui-icon> Nouvelle catégorie</button>
+    <div v-else-if="['profile', 'avoid', 'featured', 'roulette'].includes(adminView)" class="actions">
+      <button class="btn back-btn" type="button" @click="previewDraftPage(adminView === 'featured' ? 'home' : adminView)">
+        <ui-icon name="eye"></ui-icon> Aperçu
+      </button>
+      <button v-if="adminView === 'profile' || adminView === 'avoid'" type="button" class="btn btn-primary"
+        :disabled="(adminView === 'profile' ? draft.profileCategories.length : draft.avoidGroups.length) >= preferenceLimit"
+        @click="showPageTemplates = true"><ui-icon name="plus"></ui-icon>{{ adminView === 'profile' ? 'Ajouter une section' : 'Ajouter une catégorie' }}</button>
+    </div>
     <button v-else-if="adminView === 'appearance'" type="button" class="btn back-btn preview-shortcut"
       @click="$refs.appearancePreview.scrollIntoView({ block: 'start' })">Voir l’aperçu</button>
   </div>
@@ -26,9 +48,9 @@
         </div>
         <div class="input-group">
           <label for="security-new-password">{{ credentialStatus.hasPassword ? 'Nouveau mot de passe' : 'Premier mot de passe' }} (facultatif)</label>
-          <input id="security-new-password" name="password" type="password" minlength="12" maxlength="256"
+          <input id="security-new-password" name="password" type="password" minlength="8" maxlength="256"
             autocomplete="new-password" aria-describedby="security-password-help">
-          <p id="security-password-help" class="hint">12 caractères minimum.</p>
+          <p id="security-password-help" class="hint">8 caractères minimum.</p>
         </div>
         <div class="input-group">
           <label for="security-password-confirmation">Confirmer le nouveau mot de passe</label>
@@ -54,187 +76,38 @@
     </section>
   </section>
 
-  <form v-if="adminView === 'profile'" id="profile-settings" class="preference-layout profile-layout" @submit.prevent="saveSettings">
-    <p v-if="!draft.profileCategories.length" class="empty-state">Ajoutez une catégorie pour présenter vos tailles, vos habitudes ou vos produits préférés.</p>
-    <div v-if="profileError" class="actions">
-      <p class="error-text" role="alert">Impossible de charger les articles sélectionnés.</p>
-      <button type="button" class="btn back-btn btn-small" @click="loadProfileItems(draft.profileCategories)">Réessayer</button>
-    </div>
-    <fieldset v-for="(category, index) in draft.profileCategories" :key="index" class="panel profile-category">
-      <legend>{{ category.title || 'Nouvelle catégorie' }}</legend>
-      <label class="input-group">
-        Nom de la catégorie
-        <input v-model.trim="category.title" maxlength="80" placeholder="Ex. Ma routine de soins" required>
-      </label>
-      <label class="input-group">
-        Introduction (facultative)
-        <textarea v-model="category.intro" maxlength="1500" placeholder="Ex. Ces produits me seront toujours utiles."></textarea>
-      </label>
-
-      <fieldset v-for="(block, blockIndex) in category.blocks" :key="blockIndex" class="profile-block">
-        <legend>{{ { text: 'Texte', table: 'Tableau', carousel: 'Carrousel d’articles', colors: 'Palette de couleurs' }[block.type] }}</legend>
-        <label v-if="block.type === 'text'" class="input-group">
-          Texte
-          <textarea v-model.trim="block.text" maxlength="1500" required></textarea>
-        </label>
-        <template v-else-if="block.type === 'table'">
-          <div class="profile-columns">
-            <label v-for="(_, column) in block.headers" :key="column" class="input-group">
-              {{ 'En-tête de la colonne ' + (column + 1) }}
-              <input v-model.trim="block.headers[column]" maxlength="60" required>
-            </label>
-          </div>
-          <div v-for="(row, rowIndex) in block.rows" :key="rowIndex" class="size-edit-row">
-            <label class="input-group">
-              {{ block.headers[0] || 'Intitulé' }}
-              <input v-model.trim="row.label" maxlength="60" required>
-            </label>
-            <label class="input-group">
-              {{ block.headers[1] || 'Valeur' }}
-              <input v-model.trim="row.value" maxlength="60" required>
-            </label>
-            <button type="button" class="btn btn-danger btn-small" @click="block.rows.splice(rowIndex, 1)">Retirer la ligne</button>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn back-btn btn-small" :disabled="block.rows.length >= preferenceLimit"
-              @click="block.rows.push({ label: '', value: '' })">Ajouter une ligne</button>
-          </div>
-        </template>
-        <template v-else-if="block.type === 'carousel'">
-          <label class="input-group">
-            Titre du carrousel (facultatif)
-            <input v-model.trim="block.title" maxlength="80">
-          </label>
-          <ol v-if="block.itemIds.length" class="settings-list">
-            <li v-for="(id, itemIndex) in block.itemIds" :key="id">
-              <div class="row-label">
-                <strong>{{ profileItems[id]?.name || (profileLoading || profileError ? 'Article #' + id : 'Article indisponible #' + id) }}</strong>
-                <span v-if="profileItems[id]?.owned" class="hint">Déjà possédé</span>
-              </div>
-              <div class="actions">
-                <button type="button" class="btn back-btn btn-small" :disabled="itemIndex === 0" @click="moveProfileEntry(block.itemIds, itemIndex, -1)">Monter</button>
-                <button type="button" class="btn back-btn btn-small" :disabled="itemIndex === block.itemIds.length - 1" @click="moveProfileEntry(block.itemIds, itemIndex, 1)">Descendre</button>
-                <button type="button" class="btn btn-danger btn-small" @click="toggleProfileItem(block, { id })">Retirer</button>
-              </div>
-            </li>
-          </ol>
-          <div class="actions">
-            <button type="button" class="btn back-btn btn-small" :aria-expanded="profilePicker === block" @click="toggleProfilePicker(block)">
-              {{ profilePicker === block ? 'Fermer la sélection' : 'Choisir des articles' }}
-            </button>
-          </div>
-          <div v-if="profilePicker === block" class="profile-picker">
-            <label class="input-group">Rechercher un article
-              <input type="search" v-model="searchQuery" placeholder="Nom, description ou catégorie">
-            </label>
-            <ul v-if="pages.articles.items.length" class="settings-list">
-              <li v-for="item in pages.articles.items" :key="item.id">
-                <div class="row-label">
-                  <strong>{{ item.name }}</strong>
-                  <span class="hint">{{ categoryNames[item.category_id] }}{{ item.owned ? ' · Déjà possédé' : '' }}</span>
-                </div>
-                <button type="button" class="btn back-btn btn-small" :aria-pressed="block.itemIds.includes(item.id)"
-                  :disabled="block.itemIds.length >= preferenceLimit && !block.itemIds.includes(item.id)" @click="toggleProfileItem(block, item)">
-                  {{ block.itemIds.includes(item.id) ? 'Retirer' : 'Ajouter' }}
-                </button>
-              </li>
-            </ul>
-            <p v-else-if="!pages.articles.error" class="hint" role="status">{{ pages.articles.pending ? 'Chargement…' : 'Aucun article trouvé.' }}</p>
-            <p v-if="pages.articles.error" class="error-text" role="alert">Impossible de charger les articles.</p>
-            <button v-if="pages.articles.error || pages.articles.hasMore" type="button" class="btn back-btn btn-small"
-              :disabled="pages.articles.pending" @click="loadPage('articles')">{{ pages.articles.error ? 'Réessayer' : 'Afficher plus' }}</button>
-          </div>
-        </template>
-        <template v-else-if="block.type === 'colors'">
-          <div v-for="(color, colorIndex) in block.colors" :key="colorIndex" class="palette-edit-row">
-            <label class="input-group palette-picker">Couleur <input type="color" v-model="color.hex"></label>
-            <label class="input-group">Nom (facultatif) <input v-model.trim="color.label" maxlength="60"></label>
-            <button class="btn btn-danger btn-small" type="button" @click="block.colors.splice(colorIndex, 1)">Retirer</button>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn back-btn btn-small" :disabled="block.colors.length >= preferenceLimit"
-              @click="block.colors.push({ label: '', hex: draft.colors.accent })">Ajouter une couleur</button>
-          </div>
-        </template>
-        <div class="actions">
-          <button type="button" class="btn back-btn btn-small" :disabled="blockIndex === 0" @click="moveProfileEntry(category.blocks, blockIndex, -1)">Monter</button>
-          <button type="button" class="btn back-btn btn-small" :disabled="blockIndex === category.blocks.length - 1" @click="moveProfileEntry(category.blocks, blockIndex, 1)">Descendre</button>
-          <button type="button" class="btn btn-danger btn-small" @click="if (profilePicker === block) toggleProfilePicker(block); category.blocks.splice(blockIndex, 1)">Retirer le bloc</button>
-        </div>
-      </fieldset>
-
-      <div class="actions">
-        <button v-for="(label, type) in { text: 'Ajouter du texte', table: 'Ajouter un tableau', carousel: 'Ajouter un carrousel', colors: 'Ajouter une palette' }" :key="type"
-          type="button" class="btn back-btn btn-small" :disabled="category.blocks.length >= preferenceLimit" @click="addProfileBlock(category, type)">{{ label }}</button>
-      </div>
-      <div class="actions">
-        <button type="button" class="btn back-btn btn-small" :disabled="index === 0" @click="moveProfileEntry(draft.profileCategories, index, -1)">Monter la catégorie</button>
-        <button type="button" class="btn back-btn btn-small" :disabled="index === draft.profileCategories.length - 1" @click="moveProfileEntry(draft.profileCategories, index, 1)">Descendre la catégorie</button>
-        <button type="button" class="btn btn-danger btn-small" @click="if (category.blocks.includes(profilePicker)) toggleProfilePicker(profilePicker); draft.profileCategories.splice(index, 1)">Retirer la catégorie</button>
-      </div>
-    </fieldset>
-    <div class="actions">
-      <button type="button" class="btn back-btn" :disabled="draft.profileCategories.length >= preferenceLimit" @click="addProfileCategory">Ajouter une catégorie</button>
-    </div>
-  </form>
-
-  <form v-if="adminView === 'avoid'" id="profile-settings" class="preference-layout" @submit.prevent="saveSettings">
-    <section class="panel">
-      <label class="checkbox-label"><input type="checkbox" v-model="draft.avoidEnabled"> Afficher la page « Pas pour moi » aux invités</label>
-      <div class="input-group">
-        <label for="avoid-intro">Introduction (facultative)</label>
-        <textarea id="avoid-intro" v-model="draft.avoidIntro" maxlength="500" placeholder="Si vous cherchez une idée, voici les cadeaux que je préfère éviter."></textarea>
-      </div>
-    </section>
-    <section v-for="(group, index) in draft.avoidGroups" :key="index" class="panel">
-      <div class="input-group">
-        <label :for="'avoid-title-' + index">Nom de la catégorie</label>
-        <input :id="'avoid-title-' + index" v-model.trim="group.title" maxlength="80" placeholder="Ex. Parfums" required>
-      </div>
-      <div class="input-group">
-        <label :for="'avoid-description-' + index">Description (facultative)</label>
-        <textarea :id="'avoid-description-' + index" v-model="group.description" maxlength="500"></textarea>
-      </div>
-      <div class="input-group">
-        <label :for="'avoid-examples-' + index">Exemples (facultatifs, un par ligne)</label>
-        <textarea :id="'avoid-examples-' + index" v-model="group.examples" maxlength="800"></textarea>
-      </div>
-      <div class="actions">
-        <button class="btn back-btn btn-small" type="button" :disabled="index === 0" @click="moveAvoidGroup(index, -1)">Monter</button>
-        <button class="btn back-btn btn-small" type="button" :disabled="index === draft.avoidGroups.length - 1" @click="moveAvoidGroup(index, 1)">Descendre</button>
-        <button class="btn btn-danger btn-small" type="button" @click="draft.avoidGroups.splice(index, 1)">Retirer la catégorie</button>
-      </div>
-    </section>
-    <div class="actions"><button class="btn back-btn" type="button" :disabled="draft.avoidGroups.length >= preferenceLimit" @click="addAvoidGroup">Ajouter une catégorie</button></div>
-  </form>
-
-  <form v-if="adminView === 'welcome'" id="profile-settings" class="settings-grid" @submit.prevent="saveSettings">
-    <div class="panel">
-      <div class="input-group"><label for="welcome-owner">Votre nom</label><input id="welcome-owner" v-model.trim="draft.welcome.ownerName" :placeholder="defaultOwner" maxlength="80"></div>
-      <div class="input-group"><label for="welcome-site">Nom du site</label><input id="welcome-site" v-model.trim="draft.welcome.siteName" maxlength="60" required></div>
-      <div class="input-group"><label for="welcome-title">Titre d’accueil</label><input id="welcome-title" v-model.trim="draft.welcome.title" maxlength="120" :placeholder="'Les envies de ' + (draft.welcome.ownerName || defaultOwner) + '.'"></div>
-      <div class="input-group"><label for="welcome-description">Texte d’accueil</label><textarea id="welcome-description" v-model="draft.welcome.description" maxlength="500"></textarea></div>
-      <div class="input-group"><label for="welcome-guest-button">Bouton invité</label><input id="welcome-guest-button" v-model.trim="draft.welcome.guestButton" maxlength="60" required></div>
-      <div class="input-group"><label for="welcome-admin-button">Bouton administrateur</label><input id="welcome-admin-button" v-model.trim="draft.welcome.adminButton" maxlength="60" required></div>
-      <div class="input-group"><label for="welcome-login-title">Titre du formulaire administrateur</label><input id="welcome-login-title" v-model.trim="draft.welcome.loginTitle" maxlength="120" required></div>
-      <div class="input-group"><label for="welcome-login-description">Texte du formulaire administrateur</label><textarea id="welcome-login-description" v-model="draft.welcome.loginDescription" maxlength="500"></textarea></div>
-    </div>
-    <section class="panel">
-      <h2>Aperçu de la page de connexion</h2>
-      <div class="theme-preview" :style="themeStyles(draft.colors, draft.appearance)">
-        <div class="brand">{{ draft.welcome.siteName }}</div>
-        <div class="theme-card">
-          <h3>{{ draft.welcome.title || 'Les envies de ' + (draft.welcome.ownerName || defaultOwner) + '.' }}</h3>
-          <p v-if="draft.welcome.description" class="welcome-description">{{ draft.welcome.description }}</p>
-          <div class="actions"><span class="btn btn-primary">{{ draft.welcome.guestButton }}</span><span class="btn back-btn">{{ draft.welcome.adminButton }}</span></div>
-        </div>
-      </div>
-    </section>
-  </form>
+  <!-- admin-pages -->
 
   <template v-if="adminView === 'categories'">
     <section class="panel">
-      <h2>Navigation des invités</h2>
+      <h2>Ordre d’affichage</h2>
+      <p v-if="!draftCategories.length" class="hint">Aucune catégorie pour le moment.</p>
+      <template v-else>
+        <p v-if="draftCategories.length > 1" class="hint">Glissez les poignées pour réorganiser les catégories.</p>
+        <reorder-list class="category-order-list" :items="draftCategories" :item-key="category => category.id" :item-label="category => category.name"
+          @move="reorderCategories">
+          <template #default="{ item: cat, index, moveTo }">
+            <button class="row-label category-edit" type="button" @click="editCategory(cat)">
+              <strong>{{ cat.name }}</strong><span v-if="cat.description" class="hint">{{ cat.description }}</span>
+            </button>
+            <details class="action-menu" v-menu>
+              <summary class="btn back-btn icon-button" :aria-label="'Actions pour ' + cat.name"><ui-icon name="more"></ui-icon></summary>
+              <div class="action-menu-items">
+                <button type="button" @click="$event.currentTarget.closest('details').open = false; addItemInCategory(cat)">Ajouter un article</button>
+                <label v-if="draftCategories.length > 1" class="menu-position">Position
+                  <select :value="index" @change="moveTo(Number($event.target.value)); $event.target.closest('details').open = false">
+                    <option v-for="(_, position) in draftCategories" :key="position" :value="position">{{ position + 1 }}</option>
+                  </select>
+                </label>
+                <button type="button" class="menu-danger" @click="$event.currentTarget.closest('details').open = false; deleteCategory(cat)">Supprimer</button>
+              </div>
+            </details>
+          </template>
+        </reorder-list>
+      </template>
+    </section>
+    <details class="panel appearance-details category-options">
+      <summary>Présentation du catalogue</summary>
       <div class="input-group">
         <label for="category-layout">Disposition des catégories</label>
         <select id="category-layout" v-model="draft.categoryLayout">
@@ -250,21 +123,7 @@
           <option value="list">Liste</option>
         </select>
       </div>
-      <h3>Ordre des catégories</h3>
-      <p v-if="!draftCategories.length" class="hint">Aucune catégorie pour le moment.</p>
-      <ol v-else class="settings-list">
-        <li v-for="(cat, index) in draftCategories" :key="cat.id">
-          <div class="row-label"><strong>{{ cat.name }}</strong><span v-if="cat.description" class="hint">{{ cat.description }}</span></div>
-          <div class="actions">
-            <button type="button" class="btn back-btn btn-small" :disabled="index === 0" :aria-label="'Monter ' + cat.name" @click="moveCategory(index, -1)">Monter</button>
-            <button type="button" class="btn back-btn btn-small" :disabled="index === draftCategories.length - 1" :aria-label="'Descendre ' + cat.name" @click="moveCategory(index, 1)">Descendre</button>
-            <button type="button" class="btn back-btn btn-small" @click="addItemInCategory(cat)">Ajouter un article</button>
-            <button type="button" class="btn back-btn btn-small" @click="editCategory(cat)">Modifier</button>
-            <button type="button" class="btn btn-danger btn-small" @click="deleteCategory(cat)">Supprimer</button>
-          </div>
-        </li>
-      </ol>
-    </section>
+    </details>
   </template>
 
   <template v-if="adminView === 'appearance'">
@@ -272,8 +131,7 @@
       <div ref="appearanceControls" class="appearance-controls">
         <section class="panel">
           <div class="section-heading">
-            <h2>Palettes de couleurs</h2>
-            <p class="hint">Choisissez une palette, puis ajustez ses couleurs une par une.</p>
+            <h2>Thèmes</h2>
           </div>
           <div class="palette-presets">
             <button v-for="palette in palettes" :key="palette.name" type="button" class="palette-option"
@@ -284,53 +142,64 @@
               <span class="palette-name">{{ palette.name }}</span>
             </button>
           </div>
-          <p v-if="lowPaletteContrast" class="contrast-note" role="status">Le texte peut être difficile à lire. Essayez de l’éclaircir ou de l’assombrir, selon la couleur du fond.</p>
-          <details class="appearance-details">
-            <summary>Ajuster chaque couleur</summary>
-            <div class="color-list">
-              <label v-for="(label, key) in colorLabels" :key="key">
-                <span>{{ label }}</span>
-                <span class="color-control"><code>{{ draft.colors[key].toUpperCase() }}</code><input type="color" v-model="draft.colors[key]" :aria-label="label"></span>
+          <p v-if="lowPaletteContrast" class="contrast-note" role="status">Le contraste du texte est faible.</p>
+        </section>
+        <details class="panel appearance-details">
+          <summary>Réglages avancés</summary>
+          <div class="advanced-settings">
+            <details class="appearance-details">
+              <summary>Couleurs</summary>
+              <div class="color-list">
+                <label v-for="(label, key) in colorLabels" :key="key">
+                  <span>{{ label }}</span>
+                  <span class="color-control"><code>{{ draft.colors[key].toUpperCase() }}</code><input type="color" v-model="draft.colors[key]" :aria-label="label"></span>
+                </label>
+              </div>
+            </details>
+            <details class="appearance-details">
+              <summary>Style et mise en page</summary>
+              <div class="appearance-fields">
+                <label v-for="(option, key) in styleOptions" :key="key" class="input-group">
+                  {{ option.label }}
+                  <select v-model="draft.appearance[key]">
+                    <option v-for="(label, value) in option.values" :key="value" :value="value">{{ label }}</option>
+                  </select>
+                </label>
+                <label class="input-group">
+                  Présentation des articles
+                  <select v-model="draft.catalogLayout">
+                    <option value="grid">Grille</option>
+                    <option value="list">Liste</option>
+                  </select>
+                </label>
+              </div>
+              <div class="actions">
+                <button type="button" class="btn back-btn btn-small" @click="resetAppearance">Rétablir le style par défaut</button>
+              </div>
+            </details>
+            <details class="appearance-details signature-options">
+              <summary>Signature du site</summary>
+              <label class="input-group">
+                Monogramme (facultatif)
+                <input v-model.trim="draft.appearance.monogram" maxlength="8" placeholder="Ex. AL">
               </label>
-            </div>
-          </details>
-        </section>
-        <section class="panel">
-          <div class="section-heading">
-            <h2>Style et mise en page</h2>
-            <p class="hint">Les changements s’affichent dans l’aperçu au fur et à mesure.</p>
+              <label class="input-group">
+                Message de pied de page (facultatif)
+                <textarea v-model.trim="draft.appearance.footer" maxlength="240" placeholder="Ex. Merci de penser à moi !"></textarea>
+              </label>
+              <label><input type="checkbox" v-model="draft.appearance.showGreeting"> Saluer les invités par leur prénom</label>
+            </details>
+            <details class="appearance-details">
+              <summary>Titres de l’administration</summary>
+              <div class="tab-title-fields">
+                <label v-for="(label, key) in adminTabLabels" :key="key" class="input-group">
+                  {{ label }}
+                  <input v-model.trim="draft.adminTabTitles[key]" :maxlength="maxTabTitleLength" :placeholder="label">
+                </label>
+              </div>
+            </details>
           </div>
-          <div class="appearance-fields">
-            <label v-for="(option, key) in styleOptions" :key="key" class="input-group">
-              {{ option.label }}
-              <select v-model="draft.appearance[key]">
-                <option v-for="(label, value) in option.values" :key="value" :value="value">{{ label }}</option>
-              </select>
-            </label>
-            <label class="input-group">
-              Présentation des articles
-              <select v-model="draft.catalogLayout">
-                <option value="grid">Grille</option>
-                <option value="list">Liste</option>
-              </select>
-            </label>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn back-btn btn-small" @click="resetAppearance">Rétablir le style par défaut</button>
-          </div>
-        </section>
-        <section class="panel">
-          <h2>Signature du site</h2>
-          <label class="input-group">
-            Monogramme (facultatif)
-            <input v-model.trim="draft.appearance.monogram" maxlength="8" placeholder="Ex. AL">
-          </label>
-          <label class="input-group">
-            Message de pied de page (facultatif)
-            <textarea v-model.trim="draft.appearance.footer" maxlength="240" placeholder="Ex. Merci de penser à moi !"></textarea>
-          </label>
-          <label><input type="checkbox" v-model="draft.appearance.showGreeting"> Saluer les invités par leur prénom</label>
-        </section>
+        </details>
       </div>
 
       <section ref="appearancePreview" class="panel appearance-preview">
@@ -355,6 +224,7 @@
               <h3>{{ draft.guestTabTitles.home || 'La liste de ' + (draft.welcome.ownerName || defaultOwner) }}</h3>
               <p v-if="draft.guestTabIntros.home" class="catalog-intro">{{ draft.guestTabIntros.home }}</p>
             </div>
+            <h4 class="catalog-section-title preview-section-title">{{ draft.recentTitle }}</h4>
             <div class="item-grid preview-items" :class="{ 'item-list': draft.catalogLayout === 'list' }">
               <article v-for="(sample, index) in ['Livre de cuisine', 'Tasse en grès']" :key="sample" class="item-card">
                 <div class="preview-item-body">
@@ -374,103 +244,9 @@
         </div>
       </section>
     </div>
-    <details class="panel appearance-details tab-title-settings">
-      <summary>Titres des onglets et introductions</summary>
-      <div class="tab-title-content">
-      <p class="hint">Laissez un champ vide pour utiliser le titre par défaut.</p>
-      <div class="settings-grid">
-        <div class="tab-title-fields">
-          <h3>Navigation des invités</h3>
-          <div v-for="(label, key) in guestTabLabels" :key="key" class="tab-guest-fields">
-            <label class="input-group">
-              {{ label }}
-              <input v-model.trim="draft.guestTabTitles[key]" :maxlength="maxTabTitleLength" :placeholder="label">
-            </label>
-            <label class="input-group">
-              Introduction · {{ label }}
-              <textarea v-model.trim="draft.guestTabIntros[key]" :maxlength="maxTabIntroLength" rows="2"></textarea>
-            </label>
-          </div>
-        </div>
-        <div class="tab-title-fields">
-          <h3>Navigation de l’administration</h3>
-          <label v-for="(label, key) in adminTabLabels" :key="key" class="input-group">
-            {{ label }}
-            <input v-model.trim="draft.adminTabTitles[key]" :maxlength="maxTabTitleLength" :placeholder="label">
-          </label>
-        </div>
-      </div>
-      </div>
-    </details>
   </template>
 
-  <template v-if="adminView === 'featured'">
-    <section class="panel">
-      <h2>Top des invités</h2>
-      <form id="featured-settings" @submit.prevent="saveSettings">
-        <label class="checkbox-label"><input type="checkbox" v-model="draft.featuredEnabled"> Afficher le Top en haut de la liste</label>
-        <div class="input-group limit-field">
-          <label for="featured-title-setting">Titre du Top</label>
-          <input id="featured-title-setting" type="text" :maxlength="maxFeaturedTitleLength" v-model="draft.featuredTitle"
-            aria-describedby="featured-title-hint">
-          <p id="featured-title-hint" class="hint">Utilisez # pour afficher le nombre d’articles. Laissez le champ vide pour rétablir le titre par défaut.</p>
-        </div>
-        <div class="input-group limit-field">
-          <label for="featured-layout">Présentation du Top</label>
-          <select id="featured-layout" v-model="draft.featuredLayout">
-            <option value="podium">Podium</option>
-            <option value="classic">Classique</option>
-          </select>
-        </div>
-        <div class="input-group limit-field">
-          <label for="featured-limit">Nombre maximum d’articles</label>
-          <input id="featured-limit" type="number" min="1" :max="featuredLimitMax" step="1" required v-model.number="draft.featuredLimit">
-        </div>
-        <label class="checkbox-label recent-toggle"><input type="checkbox" v-model="draft.recentEnabled"> Afficher les envies récemment renouvelées</label>
-        <div v-if="draft.recentEnabled" class="input-group">
-          <label for="recent-title-setting">Titre des envies récentes</label>
-          <input id="recent-title-setting" v-model.trim="draft.recentTitle" :maxlength="maxFeaturedTitleLength" placeholder="Envies récemment renouvelées">
-        </div>
-        <div v-if="draft.recentEnabled" class="input-group limit-field">
-          <label for="recent-limit">Nombre d’envies récemment renouvelées</label>
-          <input id="recent-limit" type="number" min="1" :max="featuredLimitMax" step="1" required v-model.number="draft.recentLimit">
-        </div>
-        <label class="roulette-toggle"><input type="checkbox" v-model="draft.rouletteEnabled"> Activer la Roulette pour les invités</label>
-      </form>
-      <h3>Ordre de mise en avant</h3>
-      <p class="hint">Ajoutez les articles depuis la liste ci-dessous. Les articles déjà achetés sont ignorés dans le Top.</p>
-      <p v-if="!draft.featuredIds.length" class="empty-inline">Aucun article sélectionné.</p>
-      <ol v-else class="settings-list featured-order">
-        <li v-for="(id, index) in draft.featuredIds" :key="id">
-          <span class="order-position">{{ index + 1 }}</span>
-          <div class="row-label">
-            <strong>{{ featuredChoices[id]?.name || 'Article #' + id }}</strong>
-            <span v-if="featuredChoices[id]?.owned" class="hint">Déjà acheté</span>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn back-btn btn-small" :disabled="index === 0" :aria-label="'Monter l’article en position ' + (index + 1)" @click="moveFeatured(index, -1)">Monter</button>
-            <button type="button" class="btn back-btn btn-small" :disabled="index === draft.featuredIds.length - 1" :aria-label="'Descendre l’article en position ' + (index + 1)" @click="moveFeatured(index, 1)">Descendre</button>
-            <button type="button" class="btn btn-danger btn-small" @click="toggleFeatured({ id })">Retirer</button>
-          </div>
-        </li>
-      </ol>
-    </section>
-  </template>
-
-  <div v-if="!['articles', 'owned', 'security'].includes(adminView)" class="save-bar" :class="{ 'save-bar-pending': settingsDirty }">
-    <span aria-live="polite">{{ settingsDirty ? 'Modifications en attente' : 'Réglages enregistrés' }}</span>
-    <button v-if="['featured', 'profile', 'avoid', 'welcome'].includes(adminView)" type="submit" :form="adminView === 'featured' ? 'featured-settings' : 'profile-settings'" class="btn btn-primary"
-      :disabled="!adminSettingsReady || !settingsDirty || savingSettings">{{ savingSettings ? 'Enregistrement…' : 'Enregistrer les réglages' }}</button>
-    <div v-else class="actions">
-      <button v-if="adminView === 'appearance'" type="button" class="btn back-btn btn-small preview-shortcut"
-        @click="$refs.appearancePreview.scrollIntoView({ block: 'start' })">Voir l’aperçu</button>
-      <button type="button" class="btn btn-primary" :disabled="!adminSettingsReady || !settingsDirty || savingSettings"
-        @click="saveSettings">{{ savingSettings ? 'Enregistrement…' : 'Enregistrer les réglages' }}</button>
-    </div>
-  </div>
-
-  <section v-if="['articles', 'owned', 'featured'].includes(adminView)" class="admin-items">
-    <h2 v-if="adminView === 'featured'">Articles à mettre en avant</h2>
+  <section v-if="['articles', 'owned'].includes(adminView)" class="admin-items">
     <div class="search-tools">
       <div class="search-field">
         <label class="sr-only" for="admin-search">Rechercher un article</label>
@@ -481,21 +257,22 @@
         <option :value="null">Toutes les catégories</option>
         <option v-for="cat in categoryList" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
       </select>
+      <label class="sr-only" for="admin-sort">Trier les articles</label>
+      <select id="admin-sort" v-model="priceSort">
+        <option value="">Tri par défaut</option><option value="asc">Prix croissant</option><option value="desc">Prix décroissant</option>
+      </select>
     </div>
+    <button v-if="activeFilters" class="btn back-btn btn-small admin-clear-filters" type="button" @click="clearFilters">
+      <ui-icon name="close"></ui-icon> Effacer les filtres
+    </button>
     <div v-if="pages.articles.items.length" class="admin-item-list">
       <div v-for="item in pages.articles.items" :key="item.id" class="admin-item-row">
         <button type="button" class="admin-item-name" @click="showItemDetail(item)">
           <span class="admin-thumb"><product-photo :src="item.image"></product-photo></span>
-          <span><strong>{{ item.name }}</strong><span class="hint">{{ categoryNames[item.category_id] }}</span></span>
+          <span><strong>{{ item.name }}</strong><span class="hint">{{ categoryNames[item.category_id] }}<template v-if="item.price != null && item.price !== ''"> · {{ formatPrice(item.price) }}</template></span></span>
         </button>
         <span v-if="item.owned" class="status-label">Déjà acheté</span>
-        <button v-if="adminView === 'featured'" type="button" class="btn back-btn btn-small"
-          :aria-pressed="draft.featuredIds.includes(item.id)" @click="toggleFeatured(item)">
-          {{ draft.featuredIds.includes(item.id) ? 'Retirer du Top' : 'Ajouter au Top' }}
-        </button>
-        <button v-else type="button" class="btn back-btn btn-small" @click="editItem(item)">Modifier</button>
-        <button v-if="adminView === 'owned'" type="button" class="btn btn-primary btn-small" :disabled="!!pendingReactivations[item.id]"
-          @click="reactivateItem(item)">J’en veux encore !</button>
+        <button type="button" class="btn back-btn icon-button" :aria-label="'Modifier ' + item.name" title="Modifier" @click="editItem(item)"><ui-icon name="edit"></ui-icon></button>
       </div>
     </div>
     <p v-else-if="!pages.articles.error" class="empty-state">{{ pages.articles.pending ? 'Chargement…' : 'Aucun article trouvé.' }}</p>
@@ -505,7 +282,11 @@
       {{ pages.articles.pending ? 'Chargement…' : pages.articles.error ? 'Réessayer' : 'Afficher plus' }}
     </button>
   </section>
-  <section v-if="adminView === 'articles'" class="admin-maintenance">
-    <button type="button" class="btn btn-danger btn-small" @click="resetAllBookings()">Effacer toutes les réservations</button>
-  </section>
+  <div v-if="(settingsDirty || savingSettings) && !['articles', 'owned', 'security'].includes(adminView)" class="save-bar">
+    <span>{{ adminGroup === 'pages' ? 'Modifications non publiées' : 'À enregistrer' }}</span>
+    <button v-if="adminGroup === 'pages' && adminView !== 'pages'" type="submit" form="page-settings" class="btn btn-primary"
+      :disabled="!adminSettingsReady || !settingsDirty || savingSettings">{{ savingSettings ? 'Publication…' : 'Publier' }}</button>
+    <button v-else type="button" class="btn btn-primary" :disabled="!adminSettingsReady || !settingsDirty || savingSettings"
+      @click="saveSettings">{{ savingSettings ? 'Enregistrement…' : adminView === 'pages' ? 'Publier' : 'Enregistrer les réglages' }}</button>
+  </div>
 </main>

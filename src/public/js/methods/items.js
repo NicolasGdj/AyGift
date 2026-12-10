@@ -35,7 +35,7 @@ export const itemMethods = {
   async loadItemReservations(item) {
     const request = ++this.reservationRequest;
     this.reservationError = false;
-    if (this.isAdmin || item.owned) {
+    if (this.isAdmin || item.owned || this.guestView === 'avoid') {
       this.reservationLoading = false;
       return;
     }
