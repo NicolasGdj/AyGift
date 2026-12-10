@@ -24,9 +24,9 @@ export const authMethods = {
           continue;
         }
         if (!response.ok) throw new Error('Session indisponible');
-        const { user } = await response.json();
+        const { user, credentials } = await response.json();
         if (user?.role === 'admin') {
-          await this.enterAdmin(token);
+          await this.enterAdmin(token, credentials);
           return;
         }
       }
@@ -34,9 +34,10 @@ export const authMethods = {
       this.showNotification('Impossible de vérifier la session administrateur.', 'error');
     }
   },
-  async enterAdmin(token) {
+  async enterAdmin(token, credentials) {
     this.token = token;
     this.isAdmin = true;
+    this.credentialStatus = credentials || null;
     this.adminView = 'articles';
     try {
       await this.loadSettings(token);
@@ -61,7 +62,7 @@ export const authMethods = {
       const data = await response.json();
       if (response.ok && data.success) {
         localStorage.setItem(sessionKey, data.token);
-        await this.enterAdmin(data.token);
+        await this.enterAdmin(data.token, data.credentials);
       } else if (response.status === 429) {
         this.loginError = 'Trop de tentatives. Réessayez dans quelques minutes.';
       } else if (response.status === 401) {
@@ -74,6 +75,57 @@ export const authMethods = {
       this.loginError = 'Connexion indisponible.';
     } finally {
       this.loginPending = false;
+    }
+  },
+  async updateCredentials(event) {
+    if (this.credentialsPending || !this.credentialStatus) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const password = fields.get('password');
+    const enableOtp = fields.has('enableOtp');
+    this.credentialsError = '';
+    this.credentialsNotice = '';
+    if (!password && !enableOtp) {
+      this.credentialsError = 'Saisissez un nouveau mot de passe ou cochez la génération d’un QR code OTP.';
+      return;
+    }
+    if (password !== fields.get('passwordConfirmation')) {
+      this.credentialsError = 'Les deux nouveaux mots de passe doivent correspondre.';
+      return;
+    }
+
+    const token = this.token;
+    this.credentialsPending = true;
+    try {
+      const response = await apiFetch('/api/auth/credentials', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: password || undefined, enableOtp,
+          currentPassword: fields.get('currentPassword') ?? undefined,
+          currentOtp: fields.get('currentOtp') ?? undefined
+        })
+      });
+      const result = await response.json();
+      if (this.token !== token) return;
+      if (!response.ok) {
+        this.credentialsError = response.status === 401 || response.status === 403
+          ? 'Reconnectez-vous en tant que propriétaire pour modifier vos identifiants.'
+          : result.error || 'Impossible de modifier les identifiants.';
+        return;
+      }
+
+      form.reset();
+      this.credentialStatus = result.credentials;
+      this.credentialsQrCode = result.qrCode || '';
+      this.credentialsNotice = 'Identifiants mis à jour. Les autres sessions de ce catalogue ont été déconnectées.';
+      this.credentialsPending = false;
+      this.token = result.token;
+      localStorage.setItem(sessionKey, result.token);
+    } catch {
+      if (this.token === token) this.credentialsError = 'Impossible de modifier les identifiants.';
+    } finally {
+      if (this.token === token) this.credentialsPending = false;
     }
   },
   async setGuestName() {
@@ -107,6 +159,11 @@ export const authMethods = {
     localStorage.removeItem(sessionKey);
     if (this.isSasCatalog) sessionStorage.removeItem(delegatedSessionKey);
     this.token = null;
+    this.credentialStatus = null;
+    this.credentialsPending = false;
+    this.credentialsError = '';
+    this.credentialsNotice = '';
+    this.credentialsQrCode = '';
     this.isAdmin = false;
     this.userName = '';
     this.guestToken = '';

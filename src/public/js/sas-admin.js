@@ -3,8 +3,9 @@ const adminSessionKey = 'aygift:superadmin';
 Vue.createApp({
   data() {
     return {
-      token: null, accounts: [], accountsLoaded: false, editing: null, name: '', slug: '',
-      password: '', enableOtp: false, busy: false, error: '', notice: '', setup: null
+      token: null, accounts: [], accountsLoaded: false, name: '', slug: '',
+      password: '', enableOtp: false, busy: false, error: '', notice: '', setup: null, resetAccount: null,
+      categories: [], accountCategory: '', editingCategory: null, categoryName: '', categoryDisplayName: ''
     };
   },
   mounted() {
@@ -50,7 +51,9 @@ Vue.createApp({
       });
     },
     async loadAccounts() {
-      this.accounts = await this.request('/accounts');
+      const [accounts, categories] = await Promise.all([this.request('/accounts'), this.request('/categories')]);
+      this.accounts = accounts;
+      this.categories = categories;
       this.accountsLoaded = true;
     },
     logout() {
@@ -60,14 +63,17 @@ Vue.createApp({
       }
       this.token = null;
       this.accounts = [];
+      this.categories = [];
       this.accountsLoaded = false;
       this.notice = '';
-      this.edit(null);
+      this.resetAccount = null;
+      this.selectCategory(null);
+      this.resetForm();
     },
-    edit(account) {
-      this.editing = account;
+    resetForm() {
       this.name = '';
       this.slug = '';
+      this.accountCategory = '';
       this.password = '';
       this.enableOtp = false;
       this.error = '';
@@ -75,15 +81,67 @@ Vue.createApp({
     },
     save() {
       return this.run(async () => {
-        const editing = this.editing;
-        const body = { password: this.password || undefined, enableOtp: this.enableOtp };
-        if (!editing) Object.assign(body, { name: this.name, slug: this.slug });
-        const path = editing ? `/accounts/${editing.slug}/credentials` : '/accounts';
-        const { account, qrCode } = await this.request(path, { method: editing ? 'PUT' : 'POST', body });
-        this.edit(null);
-        this.notice = editing ? `Identifiants de ${account.name} mis à jour.` : `Compte ${account.name} créé.`;
+        const body = {
+          name: this.name, slug: this.slug, password: this.password || undefined, enableOtp: this.enableOtp,
+          categoryId: this.accountCategory ? Number(this.accountCategory) : null
+        };
+        const { account, qrCode } = await this.request('/accounts', { method: 'POST', body });
+        this.resetForm();
+        this.notice = `Compte ${account.name} créé.`;
         if (qrCode) this.setup = { name: account.name, slug: account.slug, image: qrCode };
         await this.loadAccounts();
+      });
+    },
+    selectCategory(category) {
+      this.editingCategory = category;
+      this.categoryName = category?.name || '';
+      this.categoryDisplayName = category?.displayName || '';
+      if (category) this.$nextTick(() => this.$refs.categoryName?.focus());
+    },
+    saveCategory() {
+      return this.run(async () => {
+        const editing = this.editingCategory;
+        const path = editing ? `/categories/${editing.id}` : '/categories';
+        const category = await this.request(path, {
+          method: editing ? 'PUT' : 'POST',
+          body: { name: this.categoryName, displayName: this.categoryDisplayName }
+        });
+        this.categories = [...this.categories.filter(entry => entry.id !== category.id), category]
+          .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+        this.selectCategory(null);
+        this.notice = `Catégorie « ${category.name} » enregistrée.`;
+      });
+    },
+    async assignCategory(account, event) {
+      const select = event.target;
+      const categoryId = select.value ? Number(select.value) : null;
+      await this.run(async () => {
+        const result = await this.request(`/accounts/${account.slug}/category`, { method: 'PUT', body: { categoryId } });
+        account.categoryId = result.categoryId;
+        this.notice = `Catégorie de ${account.name} mise à jour.`;
+      });
+      select.value = String(account.categoryId ?? '');
+    },
+    selectPasswordReset(account) {
+      this.resetAccount = account;
+      this.error = '';
+      this.notice = '';
+      this.setup = null;
+      if (account) this.$nextTick(() => this.$refs.resetPassword?.focus());
+    },
+    resetPassword(event) {
+      const fields = new FormData(event.currentTarget);
+      const { slug } = this.resetAccount;
+      return this.run(async () => {
+        const password = fields.get('password');
+        if (password !== fields.get('confirmation')) throw new Error('Les mots de passe doivent correspondre.');
+        const { account } = await this.request(`/accounts/${slug}/credentials`, {
+          method: 'PUT', body: { password, code: fields.get('code') }
+        });
+        this.accounts = this.accounts.map(entry => entry.slug === slug ? account : entry);
+        sessionStorage.removeItem('aygift:delegate:/' + slug);
+        this.resetAccount = null;
+        this.notice = `Le mot de passe de ${account.name} a été réinitialisé. Ses autres sessions d’administration ont été révoquées.`;
       });
     },
     openCatalog(account) {

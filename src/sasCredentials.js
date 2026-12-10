@@ -13,7 +13,7 @@ export async function hashPassword(password) {
 }
 
 export async function verifyPassword(password, hash) {
-  if (!hash) return false;
+  if (!hash || !/^[0-9a-f]{32}:[0-9a-f]{128}$/.test(hash)) return false;
   const [salt, expected] = hash.split(':');
   const key = await deriveKey(password, salt, 64, scryptOptions);
   return timingSafeEqual(key, Buffer.from(expected, 'hex'));
@@ -25,17 +25,25 @@ export function newOtp(label) {
   return { secret, uri };
 }
 
-// Claim the matched time step in SQLite so concurrent requests and restarts cannot reuse it.
-export async function consumeOtp(model, where, secret, code) {
-  if (!secret || !/^[0-9]{6}$/.test(code)) return false;
+export function matchOtpStep(secret, code) {
+  if (!secret || !/^[0-9]{6}$/.test(code)) return null;
   const time = Math.floor(Date.now() / 1000);
   const match = speakeasy.totp.verifyDelta({ secret, encoding: 'base32', token: code, window: 1, time });
-  if (!match) return false;
-  const step = Math.floor(time / 30) + match.delta;
+  return match ? Math.floor(time / 30) + match.delta : null;
+}
+
+// Claim the matched time step in SQLite so concurrent requests and restarts cannot reuse it.
+export async function consumeOtp(model, where, secret, code) {
+  const step = matchOtpStep(secret, code);
+  if (step === null) return false;
   const [updated] = await model.update({ lastOtpStep: step }, {
     where: { ...where, lastOtpStep: { [Op.lt]: step } }
   });
   return updated === 1;
+}
+
+export function tenantCredentialStatus({ passwordHash, otpSecret }) {
+  return { hasPassword: Boolean(passwordHash), hasOtp: Boolean(otpSecret) };
 }
 
 export function createLoginLimiter() {
@@ -63,16 +71,21 @@ export function createLoginLimiter() {
     return 0;
   }
 
-  return {
-    limitLogin(req, res, next) {
+  function limit(scope) {
+    return (req, res, next) => {
       const target = req.tenant ? `tenant:${req.tenant.id}` : 'superadmin';
-      const retryAfter = takeAttempt([[`ip:${req.ip}`, 10], [target, 30]]);
+      const retryAfter = takeAttempt([[`${scope}:ip:${req.ip}`, 10], [`${scope}:${target}`, 30]]);
       if (retryAfter) {
         return res.set('Retry-After', String(retryAfter)).status(429)
           .json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
       }
       next();
-    },
+    };
+  }
+
+  return {
+    limitLogin: limit('login'),
+    limitCredentialUpdates: limit('credentials'),
     limitAdminOtp: () => takeAttempt([['superadmin:otp', 30]])
   };
 }

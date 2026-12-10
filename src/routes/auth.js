@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import speakeasy from 'speakeasy';
 import { JWT_SECRET, verifyToken } from '../middleware/auth.js';
 import { readOtpSecretFile } from '../otpSecretFile.js';
+import { tenantCredentialStatus } from '../sasCredentials.js';
 
 const router = express.Router();
 
@@ -101,7 +102,8 @@ router.get('/verify', async (req, res) => {
     }
     
     const decoded = verifyToken(token, req.tenant);
-    res.json({ valid: true, user: decoded });
+    const credentials = req.tenant && decoded.owner === true ? tenantCredentialStatus(req.tenant) : undefined;
+    res.json({ valid: true, user: decoded, credentials });
   } catch (error) {
     res.status(401).json({ valid: false, error: 'Invalid token' });
   }

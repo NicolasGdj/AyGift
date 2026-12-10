@@ -203,9 +203,10 @@ test('SAS isolates catalogs, images, guest sessions and administrator sessions',
   });
   t.after(() => rm(folder, { recursive: true, force: true }));
   const root = await request('/');
-  assert.equal(root.status, 404);
+  assert.equal(root.status, 200);
   assert.match(root.data, /href="\/admin"/);
-  assert.equal((await request('/unknown')).data, root.data);
+  assert.match(root.data, /Aucun catalogue pour le moment/);
+  assert.equal((await request('/unknown')).status, 404);
   assert.equal((await request('/api/items')).status, 404);
   assert.equal((await request('/api/sas/accounts')).status, 401);
 
@@ -222,9 +223,16 @@ test('SAS isolates catalogs, images, guest sessions and administrator sessions',
   const kevin = await create('kevin', { password: initialPassword, enableOtp: true });
   assert.equal(kevin.status, 201);
   assert.match(kevin.data.qrCode, /^data:image\/png;base64,/);
-  assert.deepEqual(kevin.data.account, { slug: 'kevin', name: 'kevin', hasPassword: true, hasOtp: true });
+  assert.deepEqual(kevin.data.account, { slug: 'kevin', name: 'kevin', categoryId: null, hasPassword: true, hasOtp: true });
   assert.equal((await create('kevin', { password: initialPassword })).status, 409);
   assert.equal((await create('david', { enableOtp: true })).status, 201);
+  assert.equal((await create('escaped', { name: '<img src=x>', enableOtp: true })).status, 201);
+  const directory = await request('/');
+  assert.match(directory.data, /class="sas-catalog-card" href="\/kevin"/);
+  assert.match(directory.data, /class="sas-catalog-card" href="\/david"/);
+  assert.match(directory.data, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(directory.data, /<img src=x>|passwordHash|otpSecret/);
+  assert.equal(directory.headers.get('cache-control'), 'no-store');
   assert.equal((await request('/kevin/')).status, 200);
   assert.equal((await request('/david/api/config')).data.owner, 'david');
 
@@ -241,7 +249,6 @@ test('SAS isolates catalogs, images, guest sessions and administrator sessions',
   const userCode = otp(credentials.otpSecret);
   assert.equal((await tenantLogin('kevin', 'otp', userCode)).status, 200);
   assert.equal((await tenantLogin('kevin', 'otp', userCode)).status, 401);
-  assert.equal((await tenantLogin('david', 'otp', otp(adminSecret, time + 30))).status, 200);
   assert.equal((await request('/api/sas/accounts', { token: kevinToken })).status, 401);
   assert.equal((await request('/david/api/auth/verify', { token: kevinToken })).status, 401);
   assert.equal((await request('/kevin/api/auth/verify', { token })).status, 401);
@@ -275,14 +282,31 @@ test('SAS isolates catalogs, images, guest sessions and administrator sessions',
   assert.equal((await request('/kevin/api/config')).data.settings.welcome.siteName, 'Le site de Kevin');
   assert.notEqual((await request('/david/api/config')).data.settings.welcome.siteName, 'Le site de Kevin');
 
-  const reset = await request('/api/sas/accounts/kevin/credentials', {
-    method: 'PUT', token, body: { password: 'catalogue-nouveau' }
+  const reset = await request('/kevin/api/auth/credentials', {
+    method: 'PUT', token: kevinToken, body: { currentPassword: initialPassword, password: 'catalogue-nouveau' }
   });
   assert.equal(reset.status, 200);
-  assert.equal(reset.data.account.hasOtp, true);
+  assert.equal(reset.data.credentials.hasOtp, true);
+  assert.equal((await request('/kevin/api/auth/verify', { token: reset.data.token })).status, 200);
   assert.equal((await request('/kevin/api/auth/verify', { token: kevinToken })).status, 401);
   assert.equal((await tenantLogin('kevin', 'password', initialPassword)).status, 401);
   assert.equal((await tenantLogin('kevin', 'password', 'catalogue-nouveau')).status, 200);
+
+  const adminReset = (session, body) => request('/api/sas/accounts/kevin/credentials', {
+    method: 'PUT', token: session, body
+  });
+  const newPassword = 'catalogue-reinitialise';
+  assert.equal((await adminReset(reset.data.token, { password: newPassword })).status, 401);
+  assert.equal((await adminReset(token, { password: newPassword })).status, 422);
+  assert.equal((await adminReset(token, { password: newPassword, code })).status, 422);
+  const freshCode = otp(adminSecret, time + 30);
+  const resetByAdmin = await adminReset(token, { password: newPassword, code: freshCode });
+  assert.equal(resetByAdmin.status, 200);
+  assert.deepEqual(resetByAdmin.data, { account: { slug: 'kevin', name: 'kevin', categoryId: null, hasPassword: true, hasOtp: true } });
+  assert.equal((await adminReset(token, { password: newPassword, code: freshCode })).status, 422);
+  assert.equal((await request('/kevin/api/auth/verify', { token: reset.data.token })).status, 401);
+  assert.equal((await tenantLogin('kevin', 'password', 'catalogue-nouveau')).status, 401);
+  assert.equal((await tenantLogin('kevin', 'password', newPassword)).status, 200);
 
   for (let attempt = 0; attempt < 10; attempt++) {
     assert.equal((await request('/david/api/auth/login', {
@@ -292,4 +316,147 @@ test('SAS isolates catalogs, images, guest sessions and administrator sessions',
   assert.equal((await request('/david/api/auth/login', {
     method: 'POST', ip: '192.0.2.2', body: { method: 'otp', password: 'invalid' }
   })).status, 429);
+});
+
+test('SAS groups catalogs by category with optional public headings and migrates existing accounts', { timeout: 20000 }, async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-sas-categories-test-'));
+  const db = openDatabase(path.join(folder, 'accounts.sqlite'));
+  await db.query(`CREATE TABLE accounts (
+    id UUID PRIMARY KEY, slug VARCHAR(48) NOT NULL UNIQUE, name VARCHAR(80) NOT NULL,
+    passwordHash VARCHAR(255), otpSecret VARCHAR(255), credentialsVersion INTEGER NOT NULL DEFAULT 1,
+    lastOtpStep INTEGER NOT NULL DEFAULT -1, createdAt DATETIME NOT NULL, updatedAt DATETIME NOT NULL
+  )`);
+  await db.query(`INSERT INTO accounts (id, slug, name, createdAt, updatedAt) VALUES
+    ('10000000-0000-4000-8000-000000000001', 'existant', 'Catalogue existant', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`);
+  await db.close();
+  const request = await startServer(t, {
+    APP_MODE: 'sas', SAS_DATA_DIR: folder, SAS_JWT_SECRET: '', SAS_ADMIN_TOTP_SECRET: '', SAS_TRUST_PROXY: ''
+  });
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const admin = await request('/api/sas/login', { method: 'POST', body: { code: '000000' } });
+  assert.equal(admin.status, 200);
+  const { token } = admin.data;
+  assert.equal((await request('/api/sas/accounts', { token })).data[0].categoryId, null);
+  const createCategory = (name, displayName) => request('/api/sas/categories', {
+    method: 'POST', token, body: { name, displayName }
+  });
+  const family = await createCategory('Famille', 'Famille & proches');
+  const friends = await createCategory('Amis', '');
+  assert.equal(family.status, 201);
+  assert.equal(friends.status, 201);
+  assert.equal((await createCategory('famille')).status, 409);
+
+  const create = (slug, categoryId) => request('/api/sas/accounts', {
+    method: 'POST', token, body: { slug, name: slug, password: initialPassword, categoryId }
+  });
+  assert.equal((await create('lucie', family.data.id)).status, 201);
+  assert.equal((await create('paul', friends.data.id)).status, 201);
+  const assign = (slug, categoryId, session = token) => request(`/api/sas/accounts/${slug}/category`, {
+    method: 'PUT', token: session, body: { categoryId }
+  });
+  assert.equal((await assign('existant', 9999)).status, 400);
+  const owner = await request('/lucie/api/auth/login', { method: 'POST', body: { method: 'password', password: initialPassword } });
+  assert.equal((await assign('lucie', friends.data.id, owner.data.token)).status, 401);
+  assert.equal((await assign('existant', family.data.id)).status, 200);
+
+  const home = (await request('/')).data;
+  const groups = home.split('<div class="sas-catalog-group">').slice(1);
+  assert.equal(groups.length, 2);
+  assert.match(groups[0], /href="\/paul"/);
+  assert.doesNotMatch(groups[0], /<h2>|Amis/);
+  assert.match(groups[1], /<h2>Famille &amp; proches<\/h2>/);
+  assert.match(groups[1], /href="\/existant"/);
+  assert.match(groups[1], /href="\/lucie"/);
+  assert.equal((await assign('lucie', null)).status, 200);
+  assert.equal((await request('/lucie/api/auth/verify', { token: owner.data.token })).status, 200);
+  assert.match((await request('/')).data.split('<div class="sas-catalog-group">').at(-1), /href="\/lucie"/);
+  assert.equal((await request(`/api/sas/categories/${family.data.id}`, {
+    method: 'PUT', token, body: { name: 'Famille', displayName: '   ' }
+  })).status, 200);
+  assert.doesNotMatch((await request('/')).data, /<h2>/);
+});
+
+test('SAS requires the owner and their own current credential for every credential change', { timeout: 30000 }, async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-sas-credentials-test-'));
+  const secret = speakeasy.generateSecret({ length: 32 }).base32;
+  const request = await startServer(t, {
+    APP_MODE: 'sas', SAS_DATA_DIR: folder, SAS_ADMIN_TOTP_SECRET: secret,
+    SAS_JWT_SECRET: randomBytes(32).toString('hex'), SAS_TRUST_PROXY: 'loopback'
+  });
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const time = Math.floor(Date.now() / 30000) * 30;
+  const admin = await request('/api/sas/login', { method: 'POST', body: { code: otp(secret, time) } });
+  assert.equal(admin.status, 200);
+  const create = (slug, credentials) => request('/api/sas/accounts', {
+    method: 'POST', token: admin.data.token, body: { slug, name: slug, ...credentials }
+  });
+  const otherPassword = 'catalogue-voisin';
+  const replacement = 'catalogue-nouveau';
+  assert.equal((await create('owner', { password: initialPassword })).status, 201);
+  assert.equal((await create('other', { password: otherPassword })).status, 201);
+  assert.equal((await create('otp-only', { enableOtp: true })).status, 201);
+  const login = (slug, method, password) =>
+    request(`/${slug}/api/auth/login`, {
+      method: 'POST', body: { method, password }, ip: slug === 'otp-only' ? '192.0.2.3' : undefined
+    });
+  const change = (slug, token, body, ip) =>
+    request(`/${slug}/api/auth/credentials`, { method: 'PUT', token, body, ip });
+  const owner = await login('owner', 'password', initialPassword);
+  const other = await login('other', 'password', otherPassword);
+  const delegated = await request('/api/sas/accounts/owner/session', { method: 'POST', token: admin.data.token });
+  const fallback = await login('owner', 'otp', otp(secret, time + 30));
+  assert.equal(fallback.status, 200);
+  const ownerToken = owner.data.token;
+  const proposed = { password: replacement, enableOtp: true };
+  assert.equal((await change('owner', undefined, proposed)).status, 401);
+  assert.equal((await change('owner', other.data.token, { ...proposed, currentPassword: initialPassword })).status, 403);
+  assert.equal((await change('owner', delegated.data.token, { ...proposed, currentPassword: initialPassword })).status, 403);
+  assert.equal((await change('owner', fallback.data.token, { ...proposed, currentPassword: initialPassword })).status, 403);
+  assert.equal((await change('owner', ownerToken, proposed)).status, 422);
+  assert.equal((await change('owner', ownerToken, { ...proposed, currentPassword: otherPassword })).status, 422);
+  assert.equal((await change('owner', ownerToken, { enableOtp: true })).status, 422);
+  assert.equal((await login('owner', 'password', replacement)).status, 401);
+
+  const results = await Promise.all([
+    change('owner', ownerToken, { ...proposed, currentPassword: initialPassword }),
+    change('owner', ownerToken, { ...proposed, currentPassword: initialPassword })
+  ]);
+  assert.equal(results.filter(result => result.status === 200).length, 1);
+  assert.ok(results.some(result => [403, 409].includes(result.status)));
+  const updated = results.find(result => result.status === 200);
+  assert.match(updated.data.qrCode, /^data:image\/png;base64,/);
+  assert.equal(updated.headers.get('cache-control'), 'no-store');
+  assert.equal((await login('owner', 'password', initialPassword)).status, 401);
+  assert.equal((await login('owner', 'password', replacement)).status, 200);
+  assert.equal((await login('other', 'password', otherPassword)).status, 200);
+
+  const db = openDatabase(path.join(folder, 'accounts.sqlite'));
+  const [accounts] = await db.query("SELECT slug, otpSecret FROM accounts WHERE slug IN ('owner', 'otp-only')");
+  await db.close();
+  const otpOnlySecret = accounts.find(account => account.slug === 'otp-only').otpSecret;
+  const ownerSecret = accounts.find(account => account.slug === 'owner').otpSecret;
+  const now = Math.floor(Date.now() / 30000) * 30;
+  const ownerOtp = await login('owner', 'otp', otp(ownerSecret, now));
+  assert.equal(ownerOtp.status, 200);
+  assert.equal((await change('owner', ownerOtp.data.token, {
+    ...proposed, currentOtp: otp(ownerSecret, now + 30)
+  })).status, 422);
+
+  const usedCode = otp(otpOnlySecret, now);
+  const otpOwner = await login('otp-only', 'otp', usedCode);
+  assert.equal(otpOwner.status, 200);
+  assert.equal((await change('otp-only', otpOwner.data.token, {
+    ...proposed, currentOtp: usedCode
+  })).status, 422);
+  const enrolled = await change('otp-only', otpOwner.data.token, {
+    password: replacement, currentOtp: otp(otpOnlySecret, now + 30)
+  });
+  assert.equal(enrolled.status, 200);
+  assert.equal((await login('otp-only', 'otp', otp(otpOnlySecret, now + 30))).status, 401);
+  assert.equal((await login('otp-only', 'password', replacement)).status, 200);
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    assert.equal((await change('owner', updated.data.token, { enableOtp: true }, '192.0.2.2')).status, 422);
+  }
+  assert.equal((await change('owner', updated.data.token, { enableOtp: true }, '192.0.2.2')).status, 429);
 });

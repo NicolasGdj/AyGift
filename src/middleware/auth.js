@@ -5,8 +5,8 @@ export const JWT_SECRET = process.env.JWT_SECRET || 'aygift-secret-key-change-in
 export const SAS_LOCAL_SETUP = !process.env.SAS_JWT_SECRET;
 export const SAS_JWT_SECRET = process.env.SAS_JWT_SECRET || randomBytes(32);
 
-export function signTenantToken(tenant, expiresIn = '1d') {
-  return jwt.sign({ role: 'admin', user: tenant.name, version: tenant.credentialsVersion }, SAS_JWT_SECRET,
+export function signTenantToken(tenant, { expiresIn = '1d', owner = false } = {}) {
+  return jwt.sign({ role: 'admin', user: tenant.name, version: tenant.credentialsVersion, owner }, SAS_JWT_SECRET,
     { algorithm: 'HS256', audience: 'aygift-sas-catalog', subject: tenant.id, expiresIn });
 }
 

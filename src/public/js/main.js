@@ -37,6 +37,11 @@ Vue.createApp({
       defaultOwner: 'Owner',
       isAdmin: false,
       token: null,
+      credentialStatus: null,
+      credentialsPending: false,
+      credentialsError: '',
+      credentialsNotice: '',
+      credentialsQrCode: '',
       adminView: 'articles',
       adminTabLabels,
       guestTabLabels,
@@ -117,7 +122,11 @@ Vue.createApp({
   },
   computed: {
     publicView() { return !this.isAdmin || this.adminView === 'preview'; },
-    adminViews() { return { ...this.adminTabLabels, ...this.settings.adminTabTitles }; },
+    adminViews() {
+      const views = { ...this.adminTabLabels, ...this.settings.adminTabTitles };
+      if (this.credentialStatus) views.security = 'Sécurité';
+      return views;
+    },
     guestViews() {
       const links = [
         { view: 'home', hash: '#cadeaux' },

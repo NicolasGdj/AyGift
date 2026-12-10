@@ -1,17 +1,21 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
-import { UniqueConstraintError } from 'sequelize';
-import { SAS_JWT_SECRET, SAS_LOCAL_SETUP, signTenantToken } from '../middleware/auth.js';
-import { consumeOtp, createLoginLimiter, hashPassword, newOtp, verifyPassword } from '../sasCredentials.js';
+import { Op, UniqueConstraintError } from 'sequelize';
+import { authenticateToken, SAS_JWT_SECRET, SAS_LOCAL_SETUP, signTenantToken } from '../middleware/auth.js';
+import { consumeOtp, createLoginLimiter, hashPassword, matchOtpStep, newOtp, tenantCredentialStatus, verifyPassword } from '../sasCredentials.js';
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const reservedSlugs = new Set(['admin', 'api', 'composants', 'images', 'js', 'vendor']);
 const adminAudience = 'aygift-sas-superadmin';
 const validSlug = slug => typeof slug === 'string' && slug.length <= 48 && slugPattern.test(slug) && !reservedSlugs.has(slug);
-const accountSummary = ({ slug, name, passwordHash, otpSecret }) => ({
-  slug, name, hasPassword: Boolean(passwordHash), hasOtp: Boolean(otpSecret)
+const accountSummary = account => ({
+  slug: account.slug, name: account.name, categoryId: account.categoryId, ...tenantCredentialStatus(account)
 });
+const categorySummary = ({ id, name, displayName }) => ({ id, name, displayName });
+const normalizeLabel = value => typeof value === 'string' ? value.trim().normalize('NFC') : null;
+const validPassword = password => typeof password === 'string' && password.length >= 12 && password.length <= 256;
+const normalizeOtp = code => typeof code === 'string' ? code.replace(/\s/g, '') : '';
 
 function isLocalSetupRequest(req) {
   return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
@@ -31,7 +35,7 @@ function requireSuperAdmin(req, res, next) {
 
 function validCredentials({ password, enableOtp }) {
   return (enableOtp === undefined || typeof enableOtp === 'boolean') &&
-    (password === undefined || (typeof password === 'string' && password.length >= 12 && password.length <= 256)) &&
+    (password === undefined || validPassword(password)) &&
     (password !== undefined || enableOtp === true);
 }
 
@@ -44,10 +48,10 @@ async function prepareCredentials({ password, enableOtp }, slug) {
   return { credentials, qrCode };
 }
 
-export function createSasRoutes({ Account, SuperAdmin }, adminSecret) {
+export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminSecret) {
   const admin = express.Router();
   const tenantLogin = express.Router();
-  const { limitLogin, limitAdminOtp } = createLoginLimiter();
+  const { limitLogin, limitCredentialUpdates, limitAdminOtp } = createLoginLimiter();
   const parseLogin = express.json({ limit: '4kb' });
   const verifyAdminOtp = async (req, code) => {
     if (!/^[0-9]{6}$/.test(code)) return { verified: false };
@@ -59,7 +63,7 @@ export function createSasRoutes({ Account, SuperAdmin }, adminSecret) {
 
   admin.post('/login', limitLogin, parseLogin, async (req, res, next) => {
     try {
-      const code = typeof req.body?.code === 'string' ? req.body.code.replace(/\s/g, '') : '';
+      const code = normalizeOtp(req.body?.code);
       const { verified, retryAfter } = await verifyAdminOtp(req, code);
       if (retryAfter) return res.set('Retry-After', String(retryAfter)).status(429)
         .json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
@@ -75,6 +79,46 @@ export function createSasRoutes({ Account, SuperAdmin }, adminSecret) {
 
   admin.use(requireSuperAdmin);
 
+  admin.get('/categories', async (_req, res, next) => {
+    try {
+      const categories = await AccountCategory.findAll({ order: [['nameKey', 'ASC']] });
+      res.json(categories.map(categorySummary));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  async function saveCategory(req, res, next) {
+    const name = normalizeLabel(req.body?.name);
+    const displayName = normalizeLabel(req.body?.displayName ?? '');
+    if (!name || name.length > 60 || displayName === null || displayName.length > 60) {
+      return res.status(400).json({ error: 'Le nom interne est obligatoire. Les noms sont limités à 60 caractères.' });
+    }
+    const fields = { name, nameKey: name.toLocaleLowerCase('fr'), displayName };
+    try {
+      if (req.params.id === undefined) {
+        const category = await AccountCategory.create(fields);
+        return res.status(201).json(categorySummary(category));
+      }
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id < 1) return res.sendStatus(404);
+      const category = await AccountCategory.findByPk(id);
+      if (!category) return res.sendStatus(404);
+      await category.update(fields);
+      res.json(categorySummary(category));
+    } catch (error) {
+      if (error instanceof UniqueConstraintError) return res.status(409).json({ error: 'Une catégorie porte déjà ce nom.' });
+      next(error);
+    }
+  }
+
+  admin.post('/categories', parseLogin, saveCategory);
+  admin.put('/categories/:id', parseLogin, saveCategory);
+
+  async function validCategoryId(id) {
+    return id === null || (Number.isSafeInteger(id) && id > 0 && Boolean(await AccountCategory.findByPk(id)));
+  }
+
   admin.get('/accounts', async (_req, res, next) => {
     try {
       const accounts = await Account.findAll({ order: [['slug', 'ASC']] });
@@ -88,12 +132,14 @@ export function createSasRoutes({ Account, SuperAdmin }, adminSecret) {
     const body = req.body || {};
     const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : '';
     const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const categoryId = body.categoryId ?? null;
     if (!validSlug(slug) || !name || name.length > 80 || !validCredentials(body)) {
       return res.status(400).json({ error: 'Vérifiez le nom, l’adresse et les identifiants du compte.' });
     }
     try {
+      if (!await validCategoryId(categoryId)) return res.status(400).json({ error: 'Choisissez une catégorie existante.' });
       const { credentials, qrCode } = await prepareCredentials(body, slug);
-      const account = await Account.create({ slug, name, ...credentials });
+      const account = await Account.create({ slug, name, categoryId, ...credentials });
       res.status(201).json({ account: accountSummary(account), qrCode });
     } catch (error) {
       if (error instanceof UniqueConstraintError) return res.status(409).json({ error: 'Cette adresse est déjà utilisée.' });
@@ -104,6 +150,17 @@ export function createSasRoutes({ Account, SuperAdmin }, adminSecret) {
   function lookupAccount(slug) {
     return validSlug(slug) ? Account.findOne({ where: { slug } }) : null;
   }
+
+  admin.put('/accounts/:slug/category', findAccount, parseLogin, async (req, res, next) => {
+    const categoryId = req.body?.categoryId;
+    try {
+      if (!await validCategoryId(categoryId)) return res.status(400).json({ error: 'Choisissez une catégorie existante.' });
+      await req.account.update({ categoryId });
+      res.json({ categoryId });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   async function findAccount(req, res, next) {
     try {
@@ -116,18 +173,26 @@ export function createSasRoutes({ Account, SuperAdmin }, adminSecret) {
     }
   }
 
-  admin.put('/accounts/:slug/credentials', findAccount, parseLogin, async (req, res, next) => {
-    const body = req.body || {};
-    if (!validCredentials(body)) return res.status(400).json({ error: 'Choisissez un nouveau mot de passe ou générez un code OTP.' });
-    const { id, slug, credentialsVersion } = req.account;
+  admin.put('/accounts/:slug/credentials', limitCredentialUpdates, findAccount, parseLogin, async (req, res, next) => {
+    const { password, code } = req.body || {};
+    if (!validPassword(password)) {
+      return res.status(400).json({ error: 'Le nouveau mot de passe doit comporter de 12 à 256 caractères.' });
+    }
+
     try {
-      const { credentials, qrCode } = await prepareCredentials(body, slug);
-      const [updated] = await Account.update({ ...credentials, credentialsVersion: credentialsVersion + 1 }, {
+      const { verified, retryAfter } = await verifyAdminOtp(req, normalizeOtp(code));
+      if (retryAfter) return res.set('Retry-After', String(retryAfter)).status(429)
+        .json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
+      if (!verified) return res.status(422).json({ error: 'Code SuperAdmin invalide, expiré ou déjà utilisé.' });
+
+      const account = req.account;
+      const { id, credentialsVersion } = account;
+      const passwordHash = await hashPassword(password);
+      const [updated] = await Account.update({ passwordHash, credentialsVersion: credentialsVersion + 1 }, {
         where: { id, credentialsVersion }
       });
-      if (!updated) return res.status(409).json({ error: 'Les identifiants ont changé. Réessayez.' });
-      await req.account.reload();
-      res.json({ account: accountSummary(req.account), qrCode });
+      if (!updated) return res.status(409).json({ error: 'Les identifiants ont changé. Réessayez avec un nouveau code SuperAdmin.' });
+      res.json({ account: accountSummary({ ...account.get(), passwordHash }) });
     } catch (error) {
       next(error);
     }
@@ -136,7 +201,7 @@ export function createSasRoutes({ Account, SuperAdmin }, adminSecret) {
   admin.post('/accounts/:slug/session', findAccount, (req, res) => {
     const expiresIn = req.superAdmin.exp - Math.floor(Date.now() / 1000);
     if (expiresIn < 1) return res.sendStatus(401);
-    res.json({ token: signTenantToken(req.account, expiresIn) });
+    res.json({ token: signTenantToken(req.account, { expiresIn }) });
   });
 
   tenantLogin.post('/login', limitLogin, parseLogin, async (req, res, next) => {
@@ -144,16 +209,67 @@ export function createSasRoutes({ Account, SuperAdmin }, adminSecret) {
       const { method, password } = req.body || {};
       if (typeof password !== 'string' || password.length > 256) return res.sendStatus(401);
       const tenant = req.tenant;
-      let verified = false;
+      let owner = false;
+      let delegated = false;
       if (method === 'password') {
-        verified = await verifyPassword(password, tenant.passwordHash);
+        owner = await verifyPassword(password, tenant.passwordHash);
       } else if (method === 'otp') {
         const code = password.replace(/\s/g, '');
         const where = { id: tenant.id, credentialsVersion: tenant.credentialsVersion };
-        verified = await consumeOtp(Account, where, tenant.otpSecret, code) || (await verifyAdminOtp(req, code)).verified;
+        owner = await consumeOtp(Account, where, tenant.otpSecret, code);
+        if (!owner) delegated = (await verifyAdminOtp(req, code)).verified;
       }
-      if (!verified) return res.status(401).json({ error: 'Identifiants invalides.' });
-      res.json({ success: true, token: signTenantToken(tenant) });
+      if (!owner && !delegated) return res.status(401).json({ error: 'Identifiants invalides.' });
+      const credentials = owner ? tenantCredentialStatus(tenant) : undefined;
+      res.json({ success: true, token: signTenantToken(tenant, { owner }), credentials });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  function requireOwner(req, res, next) {
+    if (req.user.owner !== true) return res.status(403).json({ error: 'Une session propriétaire est requise.' });
+    next();
+  }
+
+  tenantLogin.put('/credentials', authenticateToken, requireOwner, limitCredentialUpdates, parseLogin, async (req, res, next) => {
+    const body = req.body || {};
+    if (!validCredentials(body)) {
+      return res.status(400).json({ error: 'Saisissez un nouveau mot de passe ou générez un QR code OTP.' });
+    }
+
+    const tenant = req.tenant;
+    const { id, slug, credentialsVersion, passwordHash, otpSecret } = tenant;
+    const { currentPassword, currentOtp } = body;
+    const where = { id, credentialsVersion };
+    const invalidProof = () => res.status(422).json({
+      error: passwordHash ? 'Mot de passe actuel incorrect.' : 'Code OTP actuel invalide, expiré ou déjà utilisé.'
+    });
+
+    try {
+      let otpStep;
+      if (passwordHash) {
+        if (typeof currentPassword !== 'string' || !currentPassword.length || currentPassword.length > 256 ||
+          !await verifyPassword(currentPassword, passwordHash)) return invalidProof();
+      } else {
+        otpStep = typeof currentOtp === 'string' ? matchOtpStep(otpSecret, currentOtp) : null;
+        if (otpStep === null || otpStep <= tenant.lastOtpStep) return invalidProof();
+        where.lastOtpStep = { [Op.lt]: otpStep };
+      }
+
+      const { credentials, qrCode } = await prepareCredentials(body, slug);
+      if (otpStep !== undefined && !body.enableOtp) credentials.lastOtpStep = otpStep;
+      credentials.credentialsVersion = credentialsVersion + 1;
+      // Check the version and claim any OTP in the same write as the credential change.
+      const [updated] = await Account.update(credentials, { where });
+      if (!updated) return res.status(409).json({ error: 'Les identifiants ont changé ou le code OTP a déjà été utilisé.' });
+
+      const account = { ...tenant.get(), ...credentials };
+      res.json({
+        token: signTenantToken(account, { owner: true }),
+        credentials: tenantCredentialStatus(account),
+        qrCode
+      });
     } catch (error) {
       next(error);
     }

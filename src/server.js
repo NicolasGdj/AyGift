@@ -1,4 +1,5 @@
 import express from 'express';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import apiRouter from './api.js';
@@ -21,6 +22,26 @@ const noStore = (_req, res, next) => {
 const sasNotFound = (_req, res) => {
   res.set('Cache-Control', 'no-store').status(404).sendFile(path.join(viewsDir, 'sas-not-found.html'));
 };
+const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = value => value.replace(/[&<>"']/g, character => htmlEntities[character]);
+
+function renderCatalogDirectory(accounts) {
+  if (!accounts.length) return '<p class="empty-state">Aucun catalogue pour le moment.</p>';
+  const groups = Map.groupBy(accounts, account => account.categoryId);
+  const unassigned = groups.get(null);
+  groups.delete(null);
+  if (unassigned) groups.set(null, unassigned);
+  return Array.from(groups.values(), group => {
+    const title = group[0].category.displayName;
+    const heading = title ? `<h2>${escapeHtml(title)}</h2>` : '';
+    const cards = group.map(({ name, slug }) => `
+      <li><a class="sas-catalog-card" href="/${encodeURIComponent(slug)}">
+        <strong>${escapeHtml(name)}</strong>
+        <span>/${escapeHtml(slug)}</span>
+      </a></li>`).join('');
+    return `<div class="sas-catalog-group">${heading}<ul class="sas-catalog-grid">${cards}</ul></div>`;
+  }).join('');
+}
 
 app.disable('x-powered-by');
 app.get('/vendor/vue.js', (_req, res) => {
@@ -51,6 +72,7 @@ async function configureSas() {
   }
   const sas = await openSas(dataDir);
   const routes = createSasRoutes(sas, adminSecret);
+  const homeTemplate = await readFile(path.join(viewsDir, 'sas-home.html'), 'utf8');
   if (process.env.SAS_TRUST_PROXY) app.set('trust proxy', process.env.SAS_TRUST_PROXY);
 
   app.use((_req, res, next) => {
@@ -60,6 +82,19 @@ async function configureSas() {
       'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     });
     next();
+  });
+  app.get('/', noStore, async (_req, res, next) => {
+    try {
+      const accounts = await sas.Account.findAll({
+        attributes: ['name', 'slug', 'categoryId'],
+        include: { association: 'category', attributes: ['displayName'] },
+        order: [['category', 'nameKey', 'ASC'], ['name', 'ASC'], ['slug', 'ASC']],
+        raw: true, nest: true
+      });
+      res.type('html').send(homeTemplate.replace('<!-- catalogs -->', () => renderCatalogDirectory(accounts)));
+    } catch (error) {
+      next(error);
+    }
   });
   app.get('/admin', noStore, (_req, res) => res.sendFile(path.join(viewsDir, 'sas-admin.html')));
   app.use('/api/sas', noStore, routes.admin, (_req, res) => res.sendStatus(404));

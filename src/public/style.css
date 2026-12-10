@@ -74,6 +74,28 @@ input[type="search"] { padding-inline-start: 2.65rem; }
 .sas-account-info { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .sas-account-info a { color: var(--accent); }
 .sas-account-form, .sas-otp-setup { padding-top: 1.15rem; border-top: 1px solid var(--line); }
+.sas-account-category { max-width: 100%; }
+.sas-account-category select { max-width: 13rem; }
+.sas-category-form { display: grid; gap: 1rem; }
+.sas-credentials-form fieldset { display: grid; gap: 1rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.sas-credentials-form legend { margin-bottom: 1rem; font-weight: 700; }
+.sas-otp-setup img { max-width: 100%; height: auto; }
+.sas-home-brand { color: inherit; text-decoration: none; }
+.sas-directory { display: grid; gap: clamp(1.5rem, 4vw, 2.5rem); padding-block: clamp(2rem, 6vw, 4rem); }
+.sas-catalog-group { display: grid; gap: 1rem; }
+.sas-catalog-group + .sas-catalog-group { padding-top: clamp(1.5rem, 4vw, 2.5rem); border-top: 1px solid var(--line); }
+.sas-catalog-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space); margin: 0; padding: 0; list-style: none;
+}
+.sas-catalog-card {
+  display: grid; align-content: space-between; gap: 1.25rem; height: 100%; min-height: 7rem;
+  padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); text-decoration: none; overflow-wrap: anywhere;
+}
+.sas-catalog-card:is(:hover, :focus-visible) { border-color: var(--accent); background: var(--tint); }
+.sas-catalog-card strong { font-size: 1.25rem; }
+.sas-catalog-card span { color: var(--muted); font-size: .9rem; }
 label { font-weight: 650; }
 label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: .6rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
