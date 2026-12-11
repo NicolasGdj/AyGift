@@ -100,7 +100,9 @@ export function legacyProfileCategories({ sizes, favoriteColors }) {
 }
 
 export function publicSiteSettings(settings) {
-  const { adminTabTitles, avoidIntro, avoidGroups, ...published } = settings;
-  if (settings.avoidEnabled) return { ...published, avoidIntro, avoidGroups };
+  const { adminTabTitles, avoidIntro, avoidGroups, sizes, favoriteColors, featuredIds, ...guestDefaults } = defaultSettings;
+  const published = Object.fromEntries(Object.keys(guestDefaults).filter(key => Object.hasOwn(settings, key))
+    .map(key => [key, settings[key]]));
+  if (settings.avoidEnabled) return { ...published, avoidIntro: settings.avoidIntro, avoidGroups: settings.avoidGroups };
   return published;
 }

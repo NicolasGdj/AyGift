@@ -1,3 +1,5 @@
+import { markRaw } from '/vendor/vue.js';
+import { render as rouletteDisplayRender } from '/render/roulette-display.js';
 import { apiFetch } from '../catalog-api.js';
 import { rouletteSpeeds } from '../settings.js';
 
@@ -59,7 +61,7 @@ export const rouletteMethods = {
     }
   },
   rouletteHeaders() {
-    return this.isDraftPreview ? { Authorization: `Bearer ${this.token}` } : this.guestHeaders();
+    return this.isDraftPreview ? { 'X-AyGift-Browser': this.adminSession } : this.guestHeaders();
   },
   async fetchRouletteItems() {
     const params = this.catalogParams();
@@ -138,7 +140,7 @@ export const rouletteMethods = {
       [{ transform: offset(center) }, { transform: offset(winningIndex) }],
       { duration, easing: 'cubic-bezier(.12,.81,.20,1)', fill: 'both' }
     );
-    this.rouletteAnimation = Vue.markRaw(animation);
+    this.rouletteAnimation = markRaw(animation);
     try {
       await animation.finished;
       if (version === this.rouletteVersion) {
@@ -179,14 +181,5 @@ export const rouletteMethods = {
 
 export const rouletteDisplay = {
   props: { tiles: Array, position: Number, winner: Boolean, styleName: String },
-  template: `<div v-if="tiles.length" class="roulette-window" :data-roulette-style="styleName" aria-hidden="true">
-    <div ref="track" class="roulette-track" :style="{ '--roulette-index': position }">
-      <div v-for="(tile, index) in tiles" :key="index + '-' + tile.id" class="roulette-tile"
-        :class="{ 'roulette-tile-winner': winner && index === position }">
-        <product-photo :src="tile.image" eager></product-photo>
-        <span class="roulette-tile-name">{{ tile.name }}</span>
-      </div>
-    </div>
-    <div class="roulette-marker"></div>
-  </div>`
+  render: rouletteDisplayRender
 };

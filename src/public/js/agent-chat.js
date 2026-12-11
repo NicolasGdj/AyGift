@@ -1,4 +1,7 @@
+import { markRaw } from '/vendor/vue.js';
+import { render } from '/render/agent.js';
 import { apiFetch } from './catalog-api.js';
+import { agentProposal } from './agent-proposal.js';
 
 let socketScript;
 function loadSocketClient() {
@@ -12,8 +15,10 @@ function loadSocketClient() {
   return socketScript;
 }
 
-export const agentChat = {
-  props: { token: String, categories: Array },
+export default {
+  render,
+  components: { AgentProposal: agentProposal },
+  props: { adminSession: String, categories: Array },
   emits: ['applied', 'article'],
   data() {
     return {
@@ -33,7 +38,7 @@ export const agentChat = {
   methods: {
     async api(path, method = 'GET', body) {
       const response = await apiFetch('/api/agent/' + path, {
-        method, headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+        method, headers: { 'X-AyGift-Browser': this.adminSession, 'Content-Type': 'application/json' },
         body: body && JSON.stringify(body)
       });
       const data = await response.json().catch(() => ({}));
@@ -60,7 +65,7 @@ export const agentChat = {
         const io = await loadSocketClient().catch(() => null);
         if (this.disposed) return;
         if (io) {
-          this.socket = Vue.markRaw(io({ auth: { session: id, token: this.token } }));
+          this.socket = markRaw(io({ auth: { session: id, kind: this.adminSession } }));
           this.socket.on('agent:state', this.receive);
           this.socket.on('connect', this.stopPolling);
           this.socket.on('connect_error', this.startPolling);
@@ -127,7 +132,7 @@ export const agentChat = {
         if (this.photos.has(ref)) continue;
         this.photos.set(ref, '');
         apiFetch('/api/agent/' + channel + '/images/' + encodeURIComponent(ref), {
-          headers: { Authorization: `Bearer ${this.token}` }
+          headers: { 'X-AyGift-Browser': this.adminSession }
         }).then(response => response.ok ? response.blob() : null).then(photo => {
           if (photo && this.channel === channel && this.photos.has(ref) && !this.photos.get(ref)) {
             this.photos.set(ref, URL.createObjectURL(photo));

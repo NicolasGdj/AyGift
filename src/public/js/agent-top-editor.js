@@ -1,3 +1,4 @@
+import { render as agentTopEditorRender } from '/render/agent-top-editor.js';
 import { apiFetch } from './catalog-api.js';
 import { emptyPage } from './methods/data.js';
 import { moveEntry } from './reorder-list.js';
@@ -65,17 +66,5 @@ export const agentTopEditor = {
       this.$emit('update:modelValue', order);
     }
   },
-  template: `<div class="agent-top-editor">
-    <reorder-list v-if="modelValue.length" :items="modelValue" :item-key="id => id" :item-label="id => choices.get(id)?.name" @move="reorder">
-      <template #default="{ item: id, index }">
-        <span class="order-position">{{ index + 1 }}</span>
-        <strong class="row-label">{{ choices.get(id)?.name }}</strong>
-        <button type="button" class="btn back-btn icon-button" :aria-label="'Retirer ' + choices.get(id)?.name" @click="toggle({ id })">
-          <ui-icon name="close"></ui-icon>
-        </button>
-      </template>
-    </reorder-list>
-    <article-picker v-model="query" :page="page" :selected="modelValue" :categories="categories" :limit="3"
-      @pick="toggle" @more="loadMore"></article-picker>
-  </div>`
+  render: agentTopEditorRender
 };

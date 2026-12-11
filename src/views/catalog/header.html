@@ -1,0 +1,39 @@
+  <header class="site-header" :class="{ 'guest-header': publicView }">
+    <div class="site-header-inner">
+      <div class="site-header-brand">
+        <a v-if="isSasCatalog" href="/" class="btn back-btn icon-button" aria-label="Retour au répertoire des catalogues"
+          title="Retour au répertoire des catalogues"><ui-icon name="left"></ui-icon></a>
+        <span class="brand"><span class="brand-mark" aria-hidden="true"><template v-if="guestSettings.appearance.monogram">{{ guestSettings.appearance.monogram }}</template><ui-icon v-else name="gift"></ui-icon></span>{{ guestSettings.welcome.siteName }}</span>
+      </div>
+      <span v-if="!isAdmin && guestSettings.appearance.showGreeting" class="header-meta">Bonjour, {{ userName }}</span>
+      <details v-if="isAdmin && credentialStatus" class="action-menu" v-menu>
+        <summary class="btn back-btn icon-button" aria-label="Compte administrateur" title="Compte administrateur"><ui-icon name="user"></ui-icon></summary>
+        <div class="action-menu-items">
+          <button type="button" @click="$event.currentTarget.closest('details').open = false; changeAdminView('security')">{{ adminViews.security }}</button>
+          <button type="button" @click="logout">Déconnexion</button>
+        </div>
+      </details>
+      <button v-else-if="isAdmin" type="button" class="btn back-btn icon-button" aria-label="Déconnexion" title="Déconnexion" @click="logout"><ui-icon name="logout"></ui-icon></button>
+    </div>
+    <div v-if="publicView" class="guest-navigation">
+      <nav class="container guest-nav" aria-label="Liste de cadeaux">
+        <template v-for="entry in guestViews" :key="entry.view">
+          <component :is="isAdmin ? 'button' : 'a'" :type="isAdmin ? 'button' : null" :href="isAdmin ? null : entry.hash"
+            class="category-btn guest-tab" :class="{ 'guest-secondary': entry.secondary }" :aria-label="entry.label"
+            :aria-current="guestView === entry.view ? 'page' : null" @click="isAdmin && changeGuestView(entry.view)">
+            <span :class="{ 'guest-full-label': entry.shortLabel }">{{ entry.label }}</span>
+            <span v-if="entry.shortLabel" class="guest-short-label">{{ entry.shortLabel }}</span>
+          </component>
+        </template>
+        <details class="action-menu guest-more" v-menu>
+          <summary class="category-btn" aria-label="Autres pages" :class="{ 'guest-more-current': guestViews.some(entry => entry.secondary && entry.view === guestView) }">Pages</summary>
+          <div class="action-menu-items">
+            <component v-for="entry in guestViews.filter(entry => entry.secondary)" :key="entry.view"
+              :is="isAdmin ? 'button' : 'a'" :type="isAdmin ? 'button' : null" :href="isAdmin ? null : entry.hash"
+              :aria-current="guestView === entry.view ? 'page' : null"
+              @click="$event.currentTarget.closest('details').open = false; isAdmin && changeGuestView(entry.view)">{{ entry.label }}</component>
+          </div>
+        </details>
+      </nav>
+    </div>
+  </header>

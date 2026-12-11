@@ -1,0 +1,87 @@
+.modal[open] {
+  display: grid;
+  gap: .85rem;
+  width: min(calc(100% - 2rem), 36rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: clamp(1rem, 4vw, 1.6rem);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: var(--shadow);
+}
+.modal::backdrop { background: #21172888; }
+.modal-form { display: grid; gap: .85rem; }
+.modal-buttons { margin-top: .35rem; }
+.detail-modal { gap: 1rem; }
+.detail-content { display: grid; gap: .9rem; }
+.item-image-large { width: 100%; height: clamp(10rem, 42vw, 17rem); padding: .85rem; border-radius: .65rem; background: var(--tint); }
+.item-header { display: flex; align-items: baseline; justify-content: space-between; gap: .7rem; }
+.item-price-badge { background: var(--tint); border-radius: .5rem; padding: .35rem .55rem; }
+.item-date { color: var(--muted); font-size: .9rem; }
+.reservation-details { display: grid; gap: .65rem; min-width: 0; padding: .8rem; background: var(--tint); border-radius: .65rem; }
+.reservation-details ul { display: grid; gap: .5rem; padding: 0; margin: 0; list-style: none; }
+.reservation-details li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .3rem .75rem; overflow-wrap: anywhere; }
+.reservation-details li + li { padding-top: .45rem; border-top: 1px solid var(--line); }
+.item-link { color: var(--text); text-underline-offset: .2em; font-weight: 700; }
+.item-description { white-space: pre-line; overflow-wrap: anywhere; }
+.item-editor[open] { width: min(calc(100% - 2rem), 46rem); }
+.editor-fields { display: grid; gap: .9rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.editor-columns { display: grid; gap: .75rem; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.editor-options summary { font-weight: 650; }
+.editor-options > div, .editor-options > label { margin-top: .75rem; }
+.image-editor { display: grid; gap: .7rem; }
+.image-drop { display: grid; justify-items: center; text-align: center; border: 1px dashed var(--accent); border-radius: .75rem; padding: .9rem .65rem; background: var(--tint); cursor: pointer; }
+.image-drop.drag-active, .image-drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.image-preview { display: grid; place-items: center; max-width: 100%; background: var(--tint); border-radius: .7rem; padding: .55rem; }
+.image-preview img { display: block; max-width: 100%; max-height: 16rem; object-fit: contain; }
+.crop-tools { display: grid; gap: .7rem; }
+.crop-stage { display: grid; justify-items: center; padding: .65rem; border-radius: var(--radius); background: var(--tint); }
+.crop-frame {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, calc(var(--crop-ratio) * min(20rem, 45dvh)));
+  aspect-ratio: var(--crop-ratio);
+  overflow: hidden;
+  border-radius: .35rem;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.crop-frame.crop-active { cursor: grabbing; }
+.crop-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.crop-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(255 255 255 / .9);
+  background-image: linear-gradient(to right, transparent calc(100% - 1px), rgb(255 255 255 / .8) 0),
+    linear-gradient(to bottom, transparent calc(100% - 1px), rgb(255 255 255 / .8) 0);
+  background-size: calc(100% / 3) 100%, 100% calc(100% / 3);
+  opacity: 0;
+  transition: opacity .16s;
+  pointer-events: none;
+}
+.crop-frame:is(.crop-active, :focus-visible)::after { opacity: 1; }
+.crop-tools select { width: auto; }
+.crop-zoom { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr); gap: .85rem; }
+.crop-tools input[type="range"] { width: 100%; accent-color: var(--accent); }
+.editor-footer { position: sticky; bottom: -1.6rem; padding-block: .7rem; background: var(--surface); border-top: 1px solid var(--line); }
+.bulk-modal textarea { min-height: 13rem; font-family: monospace; }
+.bulk-guide pre {
+  max-height: 12rem;
+  margin: .65rem 0;
+  padding: .65rem;
+  overflow: auto;
+  background: var(--tint);
+  border-radius: .5rem;
+  font-size: .82rem;
+}
+.bulk-fields { display: grid; gap: .15rem .75rem; margin-block: .6rem; font-size: .86rem; }
+.bulk-fields dt { font-weight: 650; overflow-wrap: anywhere; }
+.bulk-fields dd { margin: 0 0 .45rem; color: var(--muted); }
+.bulk-guide > p { margin-top: .55rem; }
+.bulk-results ul { margin-block: .5rem 0; }

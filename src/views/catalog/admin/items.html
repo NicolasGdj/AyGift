@@ -1,0 +1,36 @@
+  <section v-if="['articles', 'owned'].includes(adminView)" class="admin-items">
+    <div class="search-tools">
+      <div class="search-field">
+        <label class="sr-only" for="admin-search">Rechercher un article</label>
+        <input id="admin-search" type="search" v-model="searchQuery" placeholder="Rechercher un article…">
+      </div>
+      <label class="sr-only" for="admin-category">Filtrer par catégorie</label>
+      <select id="admin-category" v-model="selectedCategory">
+        <option :value="null">Toutes les catégories</option>
+        <option v-for="cat in categoryList" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
+      </select>
+      <label class="sr-only" for="admin-sort">Trier les articles</label>
+      <select id="admin-sort" v-model="priceSort">
+        <option value="">Tri par défaut</option><option value="asc">Prix croissant</option><option value="desc">Prix décroissant</option>
+      </select>
+    </div>
+    <button v-if="activeFilters" class="btn back-btn btn-small admin-clear-filters" type="button" @click="clearFilters">
+      <ui-icon name="close"></ui-icon> Effacer les filtres
+    </button>
+    <div v-if="pages.articles.items.length" class="admin-item-list">
+      <div v-for="item in pages.articles.items" :key="item.id" class="admin-item-row">
+        <button type="button" class="admin-item-name" @click="showItemDetail(item)">
+          <span class="admin-thumb"><product-photo :src="item.image"></product-photo></span>
+          <span><strong>{{ item.name }}</strong><span class="hint">{{ categoryNames[item.category_id] }}<template v-if="item.price != null && item.price !== ''"> · {{ formatPrice(item.price) }}</template></span></span>
+        </button>
+        <span v-if="item.owned" class="status-label">Déjà acheté</span>
+        <button type="button" class="btn back-btn icon-button" :aria-label="'Modifier ' + item.name" title="Modifier" @click="editItem(item)"><ui-icon name="edit"></ui-icon></button>
+      </div>
+    </div>
+    <p v-else-if="!pages.articles.error" class="empty-state">{{ pages.articles.pending ? 'Chargement…' : 'Aucun article trouvé.' }}</p>
+    <p v-if="pages.articles.error" class="error-text" role="alert">Impossible de charger les articles.</p>
+    <button v-if="pages.articles.error || pages.articles.hasMore" type="button" class="btn back-btn more-button"
+      :disabled="pages.articles.pending" @click="loadPage('articles')">
+      {{ pages.articles.pending ? 'Chargement…' : pages.articles.error ? 'Réessayer' : 'Afficher plus' }}
+    </button>
+  </section>

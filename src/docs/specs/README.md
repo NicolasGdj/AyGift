@@ -28,6 +28,8 @@ These documents define AyGift’s expected behavior and serve as the reference f
 | [Roulette](roulette.md) | Gift draws, dedicated settings, and preview before publication |
 | [Appearance and mobile experience](appearance.md) | Themes, layout, monogram, and motion |
 | [Modes, access, and data](modes-and-access.md) | Standalone, SAS, credentials, and compatibility |
+| [Production architecture and security](production-and-security.md) | Application structure, session isolation, safe browser responses, and deployment checks |
+| [Search engine exclusion](search-engine-exclusion.md) | Site-wide crawling and indexing directives |
 | [Local demo](local-demo.md) | Development startup, demo content, access, and persistence |
 | [Admin AI agent](admin-agent.md) | One-message requests, web research, editable proposals, and explicit approval |
 

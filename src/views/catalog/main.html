@@ -1,0 +1,10 @@
+<div v-if="!showWelcome" class="site" :style="previewTheme" :data-draft-preview="isDraftPreview || null"
+  :data-navigation="guestSettings.appearance.navigation" :data-header="guestSettings.appearance.header">
+  <!-- header -->
+  <!-- admin-navigation -->
+
+  <!-- guest -->
+  <footer v-if="publicView && guestSettings.appearance.footer" class="site-footer">
+    <div class="container">{{ guestSettings.appearance.footer }}</div>
+  </footer>
+</div>

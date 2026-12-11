@@ -1,3 +1,5 @@
+import { render } from '/render/agent-proposal.js';
+import { agentTopEditor } from './agent-top-editor.js';
 import { formatPrice } from './methods/items.js';
 
 const itemTypes = ['create_item', 'edit_item', 'move_item', 'delete_item', 'renew_interest'];
@@ -13,6 +15,8 @@ const pages = { rouletteEnabled: 'Roulette', avoidEnabled: 'Pas pour moi', featu
 const settingLabels = { ...colors, ...pages };
 
 export const agentProposal = {
+  render,
+  components: { AgentTopEditor: agentTopEditor },
   props: { state: Object, categories: Array, working: Boolean, error: String, photos: Map },
   emits: ['change', 'approve', 'reject', 'editing', 'article'],
   data() {

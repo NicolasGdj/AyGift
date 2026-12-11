@@ -1,51 +1,3 @@
-<div v-if="!showWelcome" class="site" :style="previewTheme" :data-draft-preview="isDraftPreview || null"
-  :data-navigation="guestSettings.appearance.navigation" :data-header="guestSettings.appearance.header">
-  <header class="site-header" :class="{ 'guest-header': publicView }">
-    <div class="site-header-inner">
-      <span class="brand"><span class="brand-mark" aria-hidden="true"><template v-if="guestSettings.appearance.monogram">{{ guestSettings.appearance.monogram }}</template><ui-icon v-else name="gift"></ui-icon></span>{{ guestSettings.welcome.siteName }}</span>
-      <span v-if="!isAdmin && guestSettings.appearance.showGreeting" class="header-meta">Bonjour, {{ userName }}</span>
-      <details v-if="isAdmin && credentialStatus" class="action-menu" v-menu>
-        <summary class="btn back-btn icon-button" aria-label="Compte administrateur" title="Compte administrateur"><ui-icon name="user"></ui-icon></summary>
-        <div class="action-menu-items">
-          <button type="button" @click="$event.currentTarget.closest('details').open = false; changeAdminView('security')">{{ adminViews.security }}</button>
-          <button type="button" @click="logout">Déconnexion</button>
-        </div>
-      </details>
-      <button v-else-if="isAdmin" type="button" class="btn back-btn icon-button" aria-label="Déconnexion" title="Déconnexion" @click="logout"><ui-icon name="logout"></ui-icon></button>
-    </div>
-    <div v-if="publicView" class="guest-navigation">
-      <nav class="container guest-nav" aria-label="Liste de cadeaux">
-        <template v-for="entry in guestViews" :key="entry.view">
-          <component :is="isAdmin ? 'button' : 'a'" :type="isAdmin ? 'button' : null" :href="isAdmin ? null : entry.hash"
-            class="category-btn guest-tab" :class="{ 'guest-secondary': entry.secondary }" :aria-label="entry.label"
-            :aria-current="guestView === entry.view ? 'page' : null" @click="isAdmin && changeGuestView(entry.view)">
-            <span :class="{ 'guest-full-label': entry.shortLabel }">{{ entry.label }}</span>
-            <span v-if="entry.shortLabel" class="guest-short-label">{{ entry.shortLabel }}</span>
-          </component>
-        </template>
-        <details class="action-menu guest-more" v-menu>
-          <summary class="category-btn" aria-label="Autres pages" :class="{ 'guest-more-current': guestViews.some(entry => entry.secondary && entry.view === guestView) }">Pages</summary>
-          <div class="action-menu-items">
-            <component v-for="entry in guestViews.filter(entry => entry.secondary)" :key="entry.view"
-              :is="isAdmin ? 'button' : 'a'" :type="isAdmin ? 'button' : null" :href="isAdmin ? null : entry.hash"
-              :aria-current="guestView === entry.view ? 'page' : null"
-              @click="$event.currentTarget.closest('details').open = false; isAdmin && changeGuestView(entry.view)">{{ entry.label }}</component>
-          </div>
-        </details>
-      </nav>
-    </div>
-  </header>
-  <nav v-if="isAdmin" class="admin-nav" aria-label="Administration">
-    <div class="container admin-nav-inner">
-      <button type="button" class="nav-button" :aria-current="adminGroup === 'catalog' ? 'page' : null" @click="adminGroup !== 'catalog' && changeAdminView('articles')">Catalogue</button>
-      <button type="button" class="nav-button" :aria-current="adminGroup === 'pages' ? 'page' : null" @click="changeAdminView('pages')">{{ adminViews.pages }}</button>
-      <button type="button" class="nav-button" :aria-current="adminGroup === 'customize' ? 'page' : null" @click="adminGroup !== 'customize' && changeAdminView('appearance')">{{ adminViews.appearance }}</button>
-      <button v-if="agentEnabled" type="button" class="nav-button" :aria-current="adminView === 'agent' ? 'page' : null" @click="changeAdminView('agent')">Agent</button>
-      <button type="button" class="nav-button preview-nav-button" :aria-current="adminView === 'preview' ? 'page' : null" :aria-label="adminViews.preview"
-        :title="adminViews.preview" @click="previewDraftPage('home')"><ui-icon name="eye"></ui-icon><span>{{ adminViews.preview }}</span></button>
-    </div>
-  </nav>
-
   <main v-if="publicView" class="container catalog">
     <div v-if="isDraftPreview" class="preview-notice">
       <span>Aperçu du brouillon</span>
@@ -203,7 +155,3 @@
       </div>
     </template>
   </main>
-  <footer v-if="publicView && guestSettings.appearance.footer" class="site-footer">
-    <div class="container">{{ guestSettings.appearance.footer }}</div>
-  </footer>
-</div>

@@ -11,8 +11,8 @@ const router = express.Router();
 router.use('/items', itemsRouter);
 router.use('/config', configRouter);
 router.use('/agent', agentRouter);
-router.use(express.json());
 router.use('/auth', authRouter);
+router.use(express.json());
 router.use('/categories', categoriesRouter);
 router.use('/bookings', itemBooksRouter);
 

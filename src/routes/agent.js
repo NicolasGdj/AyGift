@@ -9,6 +9,7 @@ import { runAgent } from '../agent/openai.js';
 import { limits, openAgentBudget } from '../agent/limits.js';
 import { agentRedactor } from '../agent/privacy.js';
 import { agentErrorMessage } from '../agent/errors.js';
+import { browserCredential } from '../middleware/sessionCookies.js';
 
 const key = process.env.OPEN_AI?.trim();
 const model = process.env.OPEN_AI_MODEL?.trim() || 'gpt-6-luna';
@@ -50,6 +51,14 @@ export function expireCatalogAgentSessions(tenantId) {
   }
 }
 
+export function expireAgentSession(token) {
+  if (!token) return;
+  const hash = fingerprint(token);
+  for (const [id, session] of sessions) {
+    if (session.tokenHash === hash) expire(id);
+  }
+}
+
 function sweep() {
   for (const [id, session] of sessions) {
     if (Date.now() >= Math.min(session.expires, session.activity + idleLifetime)) expire(id);
@@ -58,14 +67,24 @@ function sweep() {
 
 export function attachAgentSocket(server) {
   if (!agentEnabled) return;
-  io = new Server(server, { maxHttpBufferSize: 4096 });
+  io = new Server(server, {
+    maxHttpBufferSize: 4096,
+    allowRequest: (req, done) => {
+      const site = req.headers['sec-fetch-site'];
+      done(null, !site || site === 'same-origin');
+    }
+  });
   io.use(async (socket, next) => {
     sweep();
     const id = socket.handshake.auth?.session;
-    const token = socket.handshake.auth?.token;
     const session = typeof id === 'string' && sessions.get(id);
+    const kind = socket.handshake.auth?.kind;
+    const tenant = session?.tenantId ? { id: session.tenantId } : null;
+    const token = kind === 'owner' || kind === 'delegated'
+      ? browserCredential(socket.request.headers.cookie, kind, tenant)
+      : socket.handshake.auth?.token;
     if (!session || typeof token !== 'string' || token.length > 3000 ||
-        session.tokenHash !== fingerprint(`Bearer ${token}`) || !await remainsAuthorized(session, token)) {
+        session.tokenHash !== fingerprint(token) || !await remainsAuthorized(session, token)) {
       return next(new Error('Session Agent indisponible.'));
     }
     socket.data.session = id;
@@ -104,7 +123,7 @@ function finishRequest(session, status) {
 }
 
 function principal(req) {
-  const tokenHash = fingerprint(req.headers.authorization);
+  const tokenHash = fingerprint(req.sessionToken);
   return `${req.tenant?.id || 'standalone'}:${tokenHash}`;
 }
 
@@ -129,7 +148,7 @@ router.post('/session', (req, res) => {
     id, owner, expires: req.user.exp * 1000, activity: Date.now(),
     tenantId: req.tenant?.id,
     redact: agentRedactor(req.tenant?.otpSecret),
-    tokenHash: fingerprint(req.headers.authorization),
+    tokenHash: fingerprint(req.sessionToken),
     sequence: 0, revision: 0, actions: [], previews: [], images: new Map(), phase: 'idle',
     message: '', reply: null, status: '', error: ''
   };
@@ -182,7 +201,7 @@ router.post('/:id/turn', express.json({ limit: '24kb' }), async (req, res) => {
     return res.set('Retry-After', String(Math.ceil((tomorrow - Date.now()) / 1000)))
       .status(429).json({ error: 'Quota quotidien de l’Agent atteint. Réessayez après minuit UTC.' });
   }
-  const token = req.get('Authorization').replace(/^Bearer /i, '');
+  const token = req.sessionToken;
   if (!await remainsAuthorized(session, token)) {
     running.delete(scope);
     expire(session.id);

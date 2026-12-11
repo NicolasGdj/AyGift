@@ -1,3 +1,4 @@
+import { render as reorderListRender } from '/render/reorder-list.js';
 export function moveEntry(entries, from, to) {
   if (from < 0 || from >= entries.length || to < 0 || to >= entries.length || from === to) return;
   const [entry] = entries.splice(from, 1);
@@ -69,19 +70,5 @@ export const reorderList = {
       if (from >= 0 && to >= 0 && to < this.items.length && from !== to) this.$emit('move', from, to);
     }
   },
-  template: `<transition-group ref="list" tag="ol" name="category-order" class="settings-list reorder-list">
-    <li v-for="(item, index) in items" :key="key(item)" :data-sort-key="key(item)" class="reorder-row"
-      :class="{
-        'drag-source': drag?.moved && drag.key === key(item),
-        'drag-target': drag?.moved && drag.over === key(item) && drag.key !== key(item),
-        'drag-before': drag?.moved && index < dragIndex
-      }">
-      <button type="button" class="btn icon-button drag-handle" :disabled="items.length < 2"
-        :aria-label="'Déplacer ' + itemLabel(item) + ', position ' + (index + 1)" title="Glisser ou utiliser les flèches"
-        @pointerdown="start($event, key(item))" @pointermove="move" @pointerup="end($event, true)"
-        @pointercancel="end" @lostpointercapture="end"
-        @keydown.up.prevent.stop="reorder(index, index - 1)" @keydown.down.prevent.stop="reorder(index, index + 1)"><ui-icon name="grip"></ui-icon></button>
-      <slot :item="item" :index="index" :move-to="position => reorder(index, position)"></slot>
-    </li>
-  </transition-group>`
+  render: reorderListRender
 };

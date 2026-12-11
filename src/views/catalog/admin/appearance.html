@@ -1,0 +1,119 @@
+  <template v-if="adminView === 'appearance'">
+    <div class="appearance-layout">
+      <div ref="appearanceControls" class="appearance-controls">
+        <section class="panel">
+          <div class="section-heading">
+            <h2>Thèmes</h2>
+          </div>
+          <div class="palette-presets">
+            <button v-for="palette in palettes" :key="palette.name" type="button" class="palette-option"
+              :aria-pressed="activePalette?.name === palette.name" @click="selectPalette(palette)">
+              <span class="palette-preview" :style="themeStyles(palette.colors, draft.appearance)" aria-hidden="true">
+                <span class="palette-paper"><span>Aa</span><i></i><i></i></span>
+              </span>
+              <span class="palette-name">{{ palette.name }}</span>
+            </button>
+          </div>
+          <p v-if="lowPaletteContrast" class="contrast-note" role="status">Le contraste du texte est faible.</p>
+        </section>
+        <details class="panel appearance-details">
+          <summary>Réglages avancés</summary>
+          <div class="advanced-settings">
+            <details class="appearance-details">
+              <summary>Couleurs</summary>
+              <div class="color-list">
+                <label v-for="(label, key) in colorLabels" :key="key">
+                  <span>{{ label }}</span>
+                  <span class="color-control"><code>{{ draft.colors[key].toUpperCase() }}</code><input type="color" v-model="draft.colors[key]" :aria-label="label"></span>
+                </label>
+              </div>
+            </details>
+            <details class="appearance-details">
+              <summary>Style et mise en page</summary>
+              <div class="appearance-fields">
+                <label v-for="(option, key) in styleOptions" :key="key" class="input-group">
+                  {{ option.label }}
+                  <select v-model="draft.appearance[key]">
+                    <option v-for="(label, value) in option.values" :key="value" :value="value">{{ label }}</option>
+                  </select>
+                </label>
+                <label class="input-group">
+                  Présentation des articles
+                  <select v-model="draft.catalogLayout">
+                    <option value="grid">Grille</option>
+                    <option value="list">Liste</option>
+                  </select>
+                </label>
+              </div>
+              <div class="actions">
+                <button type="button" class="btn back-btn btn-small" @click="resetAppearance">Rétablir le style par défaut</button>
+              </div>
+            </details>
+            <details class="appearance-details signature-options">
+              <summary>Signature du site</summary>
+              <label class="input-group">
+                Monogramme (facultatif)
+                <input v-model.trim="draft.appearance.monogram" maxlength="8" placeholder="Ex. AL">
+              </label>
+              <label class="input-group">
+                Message de pied de page (facultatif)
+                <textarea v-model.trim="draft.appearance.footer" maxlength="240" placeholder="Ex. Merci de penser à moi !"></textarea>
+              </label>
+              <label><input type="checkbox" v-model="draft.appearance.showGreeting"> Saluer les invités par leur prénom</label>
+            </details>
+            <details class="appearance-details">
+              <summary>Titres de l’administration</summary>
+              <div class="tab-title-fields">
+                <label v-for="(label, key) in adminTabLabels" :key="key" class="input-group">
+                  {{ label }}
+                  <input v-model.trim="draft.adminTabTitles[key]" :maxlength="maxTabTitleLength" :placeholder="label">
+                </label>
+              </div>
+            </details>
+          </div>
+        </details>
+      </div>
+
+      <section ref="appearancePreview" class="panel appearance-preview">
+        <div class="actions preview-heading">
+          <h2>Aperçu en direct</h2>
+          <div class="device-picker" role="group" aria-label="Format de l’aperçu">
+            <button v-for="(label, mode) in { desktop: 'Bureau', mobile: 'Mobile' }" :key="mode" type="button" class="btn back-btn btn-small"
+              :aria-pressed="themePreviewDevice === mode" @click="themePreviewDevice = mode">{{ label }}</button>
+          </div>
+        </div>
+        <div class="theme-preview catalog-preview" :class="{ 'preview-mobile': themePreviewDevice === 'mobile' }"
+          :style="themeStyles(draft.colors, draft.appearance)" :data-navigation="draft.appearance.navigation" :data-header="draft.appearance.header">
+          <div class="site-header preview-site-header">
+            <span class="brand"><span v-if="draft.appearance.monogram" class="brand-mark" aria-hidden="true">{{ draft.appearance.monogram }}</span>{{ draft.welcome.siteName }}</span>
+            <span v-if="draft.appearance.showGreeting" class="header-meta">Bonjour, Camille</span>
+          </div>
+          <div class="preview-content">
+            <div class="guest-nav">
+              <span v-for="view in ['home', 'profile']" :key="view" class="category-btn" :aria-current="view === 'home' ? 'page' : null">{{ draft.guestTabTitles[view] || guestTabLabels[view] }}</span>
+            </div>
+            <div class="catalog-heading">
+              <h3>{{ draft.guestTabTitles.home || 'La liste de ' + (draft.welcome.ownerName || defaultOwner) }}</h3>
+              <p v-if="draft.guestTabIntros.home" class="catalog-intro">{{ draft.guestTabIntros.home }}</p>
+            </div>
+            <h4 class="catalog-section-title preview-section-title">{{ draft.recentTitle }}</h4>
+            <div class="item-grid preview-items" :class="{ 'item-list': draft.catalogLayout === 'list' }">
+              <article v-for="(sample, index) in ['Livre de cuisine', 'Tasse en grès']" :key="sample" class="item-card">
+                <div class="preview-item-body">
+                  <div class="item-cover"><product-photo></product-photo></div>
+                  <div class="item-content">
+                    <strong>{{ sample }}</strong>
+                    <reservation-badge v-if="index === 0" :count="1"></reservation-badge>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+          <div v-if="draft.appearance.footer" class="site-footer">{{ draft.appearance.footer }}</div>
+        </div>
+        <div class="actions preview-shortcut">
+          <button type="button" class="btn back-btn btn-small" @click="$refs.appearanceControls.scrollIntoView({ block: 'start' })">Revenir aux réglages</button>
+        </div>
+      </section>
+    </div>
+  </template>

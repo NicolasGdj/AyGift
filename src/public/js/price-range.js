@@ -1,3 +1,4 @@
+import { render as priceRangeRender } from '/render/price-range.js';
 import { apiFetch } from './catalog-api.js';
 import { formatPrice } from './methods/items.js';
 
@@ -120,34 +121,5 @@ export const priceRange = {
       this.$refs[moveLower ? 'lowerSlider' : 'upperSlider'].focus({ preventScroll: true });
     }
   },
-  template: `<fieldset class="price-range">
-    <legend>Prix</legend>
-    <div v-if="prices.length" class="price-controls" :style="{
-      '--price-low': percent(lowerHandle) + '%', '--price-high': percent(upperHandle) + '%'
-    }" @pointerdown.self="jumpToPrice">
-      <div class="price-track" ref="track" aria-hidden="true">
-        <span v-for="marker in markers" :key="marker.position" class="price-marker" :class="{ 'price-marker-selected': marker.selected }"
-          :style="{ left: marker.position + '%', '--price-marker-size': Math.min(12, 4 + Math.sqrt(marker.count) * 2) + 'px' }"></span>
-      </div>
-      <input ref="lowerSlider" class="price-slider price-slider-lower" type="range" aria-label="Borne de prix basse"
-        :aria-valuetext="formatPrice(lowerHandle)" :min="minimum" :max="maximum" step="any"
-        :value="lowerHandle" @input="updateHandle('lower', $event)">
-      <input ref="upperSlider" class="price-slider price-slider-upper" type="range" aria-label="Borne de prix haute"
-        :aria-valuetext="formatPrice(upperHandle)" :min="minimum" :max="maximum" step="any"
-        :value="upperHandle" @input="updateHandle('upper', $event)">
-    </div>
-    <p v-else-if="loading" class="hint price-range-status" role="status">Chargement des prix…</p>
-    <p v-else-if="error" class="hint price-range-status" role="status">Repères de prix indisponibles.</p>
-    <p v-else class="hint price-range-status">Aucun prix renseigné.</p>
-    <div class="price-fields">
-      <label class="input-group">Prix minimum (€)
-        <input type="number" inputmode="decimal" min="0" step="0.01" :value="lower" :placeholder="prices.length ? String(minimum) : '0'"
-          @change="updateField('lower', $event)" @keydown.enter.prevent="$event.target.blur()">
-      </label>
-      <label class="input-group">Prix maximum (€)
-        <input type="number" inputmode="decimal" min="0" step="0.01" :value="upper" :placeholder="prices.length ? String(maximum) : 'Sans limite'"
-          @change="updateField('upper', $event)" @keydown.enter.prevent="$event.target.blur()">
-      </label>
-    </div>
-  </fieldset>`
+  render: priceRangeRender
 };

@@ -1,0 +1,53 @@
+<main v-if="!showWelcome && isAdmin && !publicView" class="container admin-main">
+  <nav v-if="adminGroup === 'catalog'" class="admin-local-nav" aria-label="Gestion du catalogue">
+    <button v-for="view in ['articles', 'owned', 'categories']" :key="view" type="button" class="category-btn"
+      :aria-current="adminView === view ? 'page' : null" @click="changeAdminView(view)">{{ adminViews[view] }}</button>
+  </nav>
+  <nav v-if="adminGroup === 'pages' && adminView !== 'pages'" class="admin-local-nav" aria-label="Retour aux pages">
+    <button class="btn back-btn" type="button" @click="changeAdminView('pages')"><ui-icon name="left"></ui-icon>{{ adminViews.pages }}</button>
+  </nav>
+
+  <div class="page-heading" :class="{ 'sr-only': adminView === 'agent' }">
+    <h1 ref="adminHeading" tabindex="-1">{{ adminViews[adminView] }}</h1>
+    <div v-if="adminView === 'articles' || adminView === 'owned'" class="actions">
+      <button type="button" class="btn btn-primary" @click="addNewItem"><ui-icon name="plus"></ui-icon> Nouvel article</button>
+      <details v-if="adminView === 'articles'" class="action-menu" v-menu>
+        <summary class="btn back-btn icon-button" aria-label="Autres actions du catalogue" title="Autres actions"><ui-icon name="more"></ui-icon></summary>
+        <div class="action-menu-items">
+          <button type="button" @click="$event.currentTarget.closest('details').open = false; openBulkImport()">Importer en JSON</button>
+          <button type="button" class="menu-danger" @click="$event.currentTarget.closest('details').open = false; resetAllBookings()">Effacer toutes les réservations</button>
+        </div>
+      </details>
+    </div>
+    <button v-else-if="adminView === 'categories'" type="button" class="btn btn-primary" @click="closeCategoryForm(); showCategoryForm = true"><ui-icon name="plus"></ui-icon> Nouvelle catégorie</button>
+    <div v-else-if="['profile', 'avoid', 'featured', 'roulette'].includes(adminView)" class="actions">
+      <button class="btn back-btn" type="button" @click="previewDraftPage(adminView === 'featured' ? 'home' : adminView)">
+        <ui-icon name="eye"></ui-icon> Aperçu
+      </button>
+      <button v-if="adminView === 'profile' || adminView === 'avoid'" type="button" class="btn btn-primary"
+        :disabled="(adminView === 'profile' ? draft.profileCategories.length : draft.avoidGroups.length) >= preferenceLimit"
+        @click="showPageTemplates = true"><ui-icon name="plus"></ui-icon>{{ adminView === 'profile' ? 'Ajouter une section' : 'Ajouter une catégorie' }}</button>
+    </div>
+    <button v-else-if="adminView === 'appearance'" type="button" class="btn back-btn preview-shortcut"
+      @click="$refs.appearancePreview.scrollIntoView({ block: 'start' })">Voir l’aperçu</button>
+  </div>
+
+  <!-- admin/security -->
+
+  <!-- admin/pages -->
+  <agent-chat v-if="adminView === 'agent' && agentEnabled" :admin-session="adminSession" :categories="categories"
+    @applied="refreshAfterAgent" @article="openAgentArticle"></agent-chat>
+
+  <!-- admin/categories -->
+
+  <!-- admin/appearance -->
+
+  <!-- admin/items -->
+  <div v-if="(settingsDirty || savingSettings) && !['articles', 'owned', 'security', 'agent'].includes(adminView)" class="save-bar">
+    <span>{{ adminGroup === 'pages' ? 'Modifications non publiées' : 'À enregistrer' }}</span>
+    <button v-if="adminGroup === 'pages' && adminView !== 'pages'" type="submit" form="page-settings" class="btn btn-primary"
+      :disabled="!adminSettingsReady || !settingsDirty || savingSettings">{{ savingSettings ? 'Publication…' : 'Publier' }}</button>
+    <button v-else type="button" class="btn btn-primary" :disabled="!adminSettingsReady || !settingsDirty || savingSettings"
+      @click="saveSettings">{{ savingSettings ? 'Enregistrement…' : adminView === 'pages' ? 'Publier' : 'Enregistrer les réglages' }}</button>
+  </div>
+</main>

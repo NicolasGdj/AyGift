@@ -1,0 +1,47 @@
+  <template v-if="adminView === 'categories'">
+    <section class="panel">
+      <h2>Ordre d’affichage</h2>
+      <p v-if="!draftCategories.length" class="hint">Aucune catégorie pour le moment.</p>
+      <template v-else>
+        <p v-if="draftCategories.length > 1" class="hint">Glissez les poignées pour réorganiser les catégories.</p>
+        <reorder-list class="category-order-list" :items="draftCategories" :item-key="category => category.id" :item-label="category => category.name"
+          @move="reorderCategories">
+          <template #default="{ item: cat, index, moveTo }">
+            <button class="row-label category-edit" type="button" @click="editCategory(cat)">
+              <strong>{{ cat.name }}</strong><span v-if="cat.description" class="hint">{{ cat.description }}</span>
+            </button>
+            <details class="action-menu" v-menu>
+              <summary class="btn back-btn icon-button" :aria-label="'Actions pour ' + cat.name"><ui-icon name="more"></ui-icon></summary>
+              <div class="action-menu-items">
+                <button type="button" @click="$event.currentTarget.closest('details').open = false; addItemInCategory(cat)">Ajouter un article</button>
+                <label v-if="draftCategories.length > 1" class="menu-position">Position
+                  <select :value="index" @change="moveTo(Number($event.target.value)); $event.target.closest('details').open = false">
+                    <option v-for="(_, position) in draftCategories" :key="position" :value="position">{{ position + 1 }}</option>
+                  </select>
+                </label>
+                <button type="button" class="menu-danger" @click="$event.currentTarget.closest('details').open = false; deleteCategory(cat)">Supprimer</button>
+              </div>
+            </details>
+          </template>
+        </reorder-list>
+      </template>
+    </section>
+    <details class="panel appearance-details category-options">
+      <summary>Présentation du catalogue</summary>
+      <div class="input-group">
+        <label for="category-layout">Disposition des catégories</label>
+        <select id="category-layout" v-model="draft.categoryLayout">
+          <option value="bar">Barre horizontale</option>
+          <option value="sidebar">Colonne latérale</option>
+        </select>
+      </div>
+      <div class="input-group">
+        <label for="category-items-layout">Présentation des articles par catégorie</label>
+        <select id="category-items-layout" v-model="draft.categoryItemsLayout">
+          <option value="carousel">Carrousel horizontal</option>
+          <option value="grid">Grille</option>
+          <option value="list">Liste</option>
+        </select>
+      </div>
+    </details>
+  </template>

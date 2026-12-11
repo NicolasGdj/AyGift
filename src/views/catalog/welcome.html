@@ -1,4 +1,6 @@
-<main v-if="showWelcome" class="welcome-screen catalog-welcome">
+<main v-if="showWelcome" class="welcome-screen catalog-welcome" :class="{ 'catalog-welcome-sas': isSasCatalog }">
+  <a v-if="isSasCatalog" href="/" class="btn back-btn icon-button welcome-return" aria-label="Retour au répertoire des catalogues"
+    title="Retour au répertoire des catalogues"><ui-icon name="left"></ui-icon></a>
   <section class="welcome-content">
     <button v-if="welcomeStep !== 'choice'" type="button" class="btn back-btn icon-button welcome-return" aria-label="Retour"
       :disabled="loginPending || guestPending" @click="welcomeStep = 'choice'"><ui-icon name="left"></ui-icon></button>

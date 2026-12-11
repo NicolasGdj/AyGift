@@ -1,260 +1,94 @@
 import express from 'express';
-import { col, fn, literal, Op, Transaction } from 'sequelize';
-import { catalogFilters } from '../dao/catalogFilters.js';
-import { readSiteSettings } from '../dao/siteSettings.js';
-import { maxFeaturedIds } from '../public/js/settings.js';
+import { Transaction } from 'sequelize';
 import { authenticateToken } from '../middleware/auth.js';
-import { ownsBooking, readGuest } from '../middleware/guest.js';
+import { CatalogInputError, catalogErrorMessage, categoryFields, itemFields, positiveId, respondToCatalogError } from '../catalog/input.js';
+import itemQueries from './itemQueries.js';
 import { removeUnusedImage, storeCroppedImage } from './itemImages.js';
 
-function httpUrl(value) {
-  if (typeof value !== 'string' || !URL.canParse(value)) return null;
-  const url = new URL(value);
-  return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
-}
-
-function validateTenantLinks(body, images) {
-  if (body.link && !httpUrl(body.link)) throw new Error('Le lien du produit doit utiliser HTTP ou HTTPS.');
-  if (body.image && !httpUrl(body.image) &&
-      !(typeof body.image === 'string' && body.image.startsWith(images.urlPrefix) &&
-        /^[\da-f-]{36}\.(?:jpg|png|webp)$/.test(body.image.slice(images.urlPrefix.length)))) {
-    throw new Error('L’image doit utiliser une URL HTTP ou HTTPS.');
-  }
-}
-
 const router = express.Router();
+const parseItem = express.json({ limit: '4mb' });
+router.use(itemQueries);
 
-const bookingInclude = model => ({ model, as: 'bookings', attributes: ['user'] });
-
-function withBookingMetadata(item, guest) {
-  const data = item.toJSON();
-  data.booking_count = data.bookings.length;
-  data.user_interested = data.bookings.some(booking => ownsBooking(guest, booking.user));
-  delete data.bookings;
-  return data;
-}
-
-function applyRouletteEligibility(where, { unreservedOnly }) {
-  where.owned = false;
-  if (unreservedOnly) {
-    where[Op.and] = literal('NOT EXISTS (SELECT 1 FROM "item_books" WHERE "item_books"."item_id" = "Item"."id")');
-  }
-}
-
-function authorizeRoulettePreview(req, res, next) {
-  if (req.query.preview === 'true') return authenticateToken(req, res, next);
-  next();
-}
-
-function rouletteSettings(req) {
-  if (req.query.preview === 'true') {
-    return { rouletteEnabled: true, roulette: { unreservedOnly: req.query.unreservedOnly === 'true' } };
-  }
-  return readSiteSettings(req.catalog.SiteSettings);
-}
-
-router.get('/price-range', authorizeRoulettePreview, async (req, res, next) => {
-  const { Item, Category } = req.catalog;
-  const { category_id, search, owned, roulette } = req.query;
-  try {
-    const where = await catalogFilters(Category, { category_id, search });
-    where.owned = owned === 'true';
-    if (roulette === 'true') {
-      const settings = await rouletteSettings(req);
-      if (!settings.rouletteEnabled) return res.sendStatus(404);
-      applyRouletteEligibility(where, settings.roulette);
-    }
-    where.price = { [Op.gte]: 0 };
-    const rows = await Item.findAll({
-      attributes: ['price', [fn('COUNT', col('Item.id')), 'count']],
-      where, group: ['price'], order: [['price', 'ASC']], raw: true
-    });
-    const prices = rows.map(row => ({ price: Number(row.price), count: Number(row.count) }))
-      .filter(row => Number.isFinite(row.price));
-    res.set('Cache-Control', 'no-store').json(prices);
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.get('/roulette', authorizeRoulettePreview, async (req, res, next) => {
-  const { Item, ItemBook, Category } = req.catalog;
-  try {
-    const { rouletteEnabled, roulette } = await rouletteSettings(req);
-    res.set('Cache-Control', 'no-store');
-    if (!rouletteEnabled) return res.sendStatus(404);
-    const where = await catalogFilters(Category, req.query);
-    applyRouletteEligibility(where, roulette);
-    const items = await Item.findAll({ attributes: ['id', 'name', 'image'], include: [bookingInclude(ItemBook)], where });
-    const guest = readGuest(req);
-    res.json(items.map(item => withBookingMetadata(item, guest)));
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.get('/featured', async (req, res, next) => {
-  const { Item, ItemBook, SiteSettings } = req.catalog;
-  try {
-    const { featuredEnabled, featuredLimit, featuredIds } = await readSiteSettings(SiteSettings);
-    if (!featuredEnabled || !featuredIds.length) return res.json([]);
-    const items = await Item.findAll({
-      where: { id: featuredIds, owned: false },
-      include: [bookingInclude(ItemBook)]
-    });
-    const byId = new Map(items.map(item => [item.id, item]));
-    const featured = featuredIds.map(id => byId.get(id)).filter(Boolean).slice(0, featuredLimit);
-    const guest = readGuest(req);
-    res.set('Cache-Control', 'no-store').json(featured.map(item => withBookingMetadata(item, guest)));
-  } catch (error) {
-    next(error);
-  }
-});
-
-// GET all items with pagination and filters
-router.get('/', async (req, res) => {
-  const { Item, ItemBook, Category } = req.catalog;
-  try {
-    const { offset = 0, limit = 20, owned, ids, recent, priceSort, sort } = req.query;
-    const where = await catalogFilters(Category, req.query);
-    const order = [['id', 'DESC']];
-    if (sort !== 'added' || recent === 'true') order.unshift(['last_interest_date', 'DESC']);
-    if (priceSort === 'asc' || priceSort === 'desc') {
-      order.unshift([col('Item.price'), priceSort === 'asc' ? 'ASC NULLS LAST' : 'DESC NULLS LAST']);
-    }
-    
-    if (ids !== undefined) {
-      if (typeof ids !== 'string' || !/^\d+(,\d+)*$/.test(ids)) return res.sendStatus(400);
-      const itemIds = ids.split(',').map(Number);
-      if (itemIds.length > maxFeaturedIds || !itemIds.every(Number.isSafeInteger)) return res.sendStatus(400);
-      where.id = itemIds;
-    }
-
-    if (owned !== undefined) {
-      where.owned = owned === 'true';
-    }
-    if (recent === 'true') {
-      where.owned = false;
-      where.last_interest_date = { [Op.not]: null };
-    }
-    
-    const items = await Item.findAll({
-      where,
-      include: [bookingInclude(ItemBook)],
-      limit: parseInt(limit),
-      offset: parseInt(offset),
-      order
-    });
-    
-    // Add computed fields
-    const guest = readGuest(req);
-    res.set('Cache-Control', 'no-store').json(items.map(item => withBookingMetadata(item, guest)));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// GET single item
-router.get('/:id', async (req, res) => {
-  const { Item, ItemBook } = req.catalog;
-  try {
-    const guest = readGuest(req);
-    const item = await Item.findByPk(req.params.id, {
-      include: [bookingInclude(ItemBook)]
-    });
-    if (!item) {
-      return res.status(404).json({ error: 'Item not found' });
-    }
-    
-    res.set('Cache-Control', 'no-store').json(withBookingMetadata(item, guest));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// POST new item
-router.post('/', authenticateToken, express.json({ limit: '4mb' }), async (req, res) => {
-  const { Item, images } = req.catalog;
-  let uploaded;
-  try {
-    const { imageData, ...body } = req.body;
-    if (imageData !== undefined) {
-      uploaded = await storeCroppedImage(images, imageData);
-      body.image = uploaded;
-    } else if (body.image) {
-      body.image = httpUrl(body.image) ?? body.image;
-    }
-    if (req.tenant) validateTenantLinks(body, images);
-    const item = await Item.create(body);
-    res.status(201).json(item);
-  } catch (error) {
-    await removeUnusedImage(images, Item, uploaded);
-    res.status(400).json({ error: error.message });
-  }
-});
-
-// BULK create items (accepts single object or array)
-router.post('/bulk', authenticateToken, express.json(), async (req, res) => {
-  const { Item, Category, images } = req.catalog;
-  try {
-    const payload = req.body;
-    const itemsInput = Array.isArray(payload) ? payload : [payload];
-    const created = [];
-    const errors = [];
-
-    const allCategories = await Category.findAll();
-    const categoryByName = new Map(allCategories.map(c => [c.name.toLowerCase(), c]));
-
-    for (let i = 0; i < itemsInput.length; i++) {
-      const raw = itemsInput[i];
-      try {
-        if (!raw.name) throw new Error('Missing name');
-
-        let categoryId = raw.category_id;
-        if (!categoryId) {
-          if (raw.category_name) {
-            const key = raw.category_name.toLowerCase();
-            let cat = categoryByName.get(key);
-            if (!cat) {
-              cat = await Category.create({ name: raw.category_name, description: raw.category_description || null });
-              categoryByName.set(key, cat);
-            }
-            categoryId = cat.id;
-          } else {
-            throw new Error('Missing category_id or category_name');
-          }
+function saveItem(creating) {
+  return async (req, res, next) => {
+    const { sequelize, Item, images } = req.catalog;
+    let uploaded;
+    let previousImage;
+    try {
+      const item = await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+        const current = creating ? null : await Item.findByPk(positiveId(req.params.id), { transaction });
+        if (!creating && !current) return null;
+        const fields = itemFields(req.body, { current });
+        if (req.body.imageData !== undefined) {
+          uploaded = await storeCroppedImage(images, req.body.imageData);
+          fields.image = uploaded;
         }
+        previousImage = current?.image;
+        return current ? current.update(fields, { transaction }) : Item.create(fields, { transaction });
+      });
+      if (!item) return res.status(404).json({ error: 'Article introuvable.' });
+      if (previousImage !== item.image) await removeUnusedImage(images, Item, previousImage);
+      res.status(creating ? 201 : 200).json(item);
+    } catch (error) {
+      await removeUnusedImage(images, Item, uploaded);
+      respondToCatalogError(error, res, next);
+    }
+  };
+}
 
-        const toCreate = {
-          category_id: categoryId,
-          name: raw.name,
-          description: raw.description || null,
-          price: raw.price ?? null,
-          link: raw.link || null,
-          image: httpUrl(raw.image),
-          owned: !!raw.owned,
-          last_interest_date: raw.last_interest_date || null
-        };
+router.post('/', authenticateToken, parseItem, saveItem(true));
+router.put('/:id', authenticateToken, parseItem, saveItem(false));
 
-        if (req.tenant) validateTenantLinks(toCreate, images);
-        const item = await Item.create(toCreate);
+router.post('/bulk', authenticateToken, express.json(), async (req, res, next) => {
+  const { sequelize, Item, Category } = req.catalog;
+  const entries = Array.isArray(req.body) ? req.body : [req.body];
+  const created = [];
+  const errors = [];
+
+  try {
+    const categories = await Category.findAll();
+    const categoryIds = new Map(categories.map(category => [category.name.toLowerCase(), category.id]));
+
+    for (const [index, raw] of entries.entries()) {
+      try {
+        const fields = itemFields(raw, { importing: true });
+        if (raw.imageData !== undefined) throw new CatalogInputError('Utilisez une URL pour la photo importée.');
+        let newCategory;
+        // Commit each imported item and its new category together.
+        const item = await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+          if (!fields.category_id) {
+            const category = categoryFields({ name: raw.category_name, description: raw.category_description });
+            fields.category_id = categoryIds.get(category.name.toLowerCase());
+            if (!fields.category_id) {
+              newCategory = await Category.create(category, { transaction });
+              fields.category_id = newCategory.id;
+            }
+          }
+          return Item.create(fields, { transaction });
+        });
+        if (newCategory) categoryIds.set(newCategory.name.toLowerCase(), newCategory.id);
         created.push(item);
-      } catch (e) {
-        errors.push({ index: i, name: raw.name, error: e.message });
+      } catch (error) {
+        const message = catalogErrorMessage(error);
+        if (!message) console.error('Unable to import catalog entry:', error.name);
+        errors.push({ index, name: typeof raw?.name === 'string' ? raw.name : undefined,
+          error: message || 'Impossible d’importer cet article.' });
       }
     }
 
     res.status(errors.length ? 207 : 201).json({ created, errors });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    next(error);
   }
 });
 
 router.post('/:id/reactivate', authenticateToken, async (req, res, next) => {
   const { sequelize, Item, ItemBook } = req.catalog;
   try {
+    const id = positiveId(req.params.id);
+    if (!id) return res.sendStatus(404);
     const found = await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
-      const item = await Item.findByPk(req.params.id, { transaction });
+      const item = await Item.findByPk(id, { transaction });
       if (!item) return false;
       if (item.owned) {
         await ItemBook.destroy({ where: { item_id: item.id }, transaction });
@@ -269,46 +103,23 @@ router.post('/:id/reactivate', authenticateToken, async (req, res, next) => {
   }
 });
 
-// PUT update item
-router.put('/:id', authenticateToken, express.json({ limit: '4mb' }), async (req, res) => {
-  const { Item, images } = req.catalog;
-  let uploaded;
+router.delete('/:id', authenticateToken, async (req, res, next) => {
+  const { sequelize, Item, ItemBook, images } = req.catalog;
   try {
-    const item = await Item.findByPk(req.params.id);
-    if (!item) {
-      return res.status(404).json({ error: 'Item not found' });
-    }
-    const previousImage = item.image;
-    const { imageData, ...body } = req.body;
-    if (imageData !== undefined) {
-      uploaded = await storeCroppedImage(images, imageData);
-      body.image = uploaded;
-    }
-    if (req.tenant) validateTenantLinks(body, images);
-    await item.update(body);
-    if (previousImage !== item.image) await removeUnusedImage(images, Item, previousImage);
-    res.json(item);
-  } catch (error) {
-    await removeUnusedImage(images, Item, uploaded);
-    res.status(400).json({ error: error.message });
-  }
-});
-
-// DELETE item
-router.delete('/:id', authenticateToken, async (req, res) => {
-  const { Item, ItemBook, images } = req.catalog;
-  try {
-    const item = await Item.findByPk(req.params.id);
-    if (!item) {
-      return res.status(404).json({ error: 'Item not found' });
-    }
-    // Delete bookings referencing this item first to satisfy FK constraints
-    await ItemBook.destroy({ where: { item_id: item.id } });
-    await item.destroy();
+    const id = positiveId(req.params.id);
+    if (!id) return res.sendStatus(404);
+    const item = await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+      const current = await Item.findByPk(id, { transaction });
+      if (!current) return null;
+      await ItemBook.destroy({ where: { item_id: id }, transaction });
+      await current.destroy({ transaction });
+      return current;
+    });
+    if (!item) return res.status(404).json({ error: 'Article introuvable.' });
     await removeUnusedImage(images, Item, item.image);
-    res.status(204).send();
+    res.sendStatus(204);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    next(error);
   }
 });
 

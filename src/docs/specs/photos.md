@@ -7,6 +7,7 @@
 - The available formats are **Original**, **Square**, **Landscape**, and **Portrait**. The user can rotate the photo and reset the crop. The saved photo matches the crop preview.
 - Unreadable or oversized files produce an actionable message. If a remote image blocks cropping, the interface suggests choosing a file from the device.
 - The browser loads remote image URLs. Catalog creation and import do not download remote images on the server.
+- Uploaded photos are served through the catalog image route. Standalone preserves valid legacy image filenames. SAS serves uploads from the catalog that owns the file.
 
 ## Fallback illustration
 

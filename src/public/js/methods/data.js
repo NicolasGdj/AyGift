@@ -168,7 +168,7 @@ export const dataMethods = {
   async deleteCategory(category) {
     if (!confirm(`Supprimer la catégorie « ${category.name} » et tous ses articles ?`)) return;
     try {
-      const response = await apiFetch(`/api/categories/${category.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${this.token}` } });
+      const response = await apiFetch(`/api/categories/${category.id}`, { method: 'DELETE', headers: { 'X-AyGift-Browser': this.adminSession } });
       if (!response.ok) throw new Error('Suppression impossible');
       if (this.selectedCategory === category.id) this.selectedCategory = null;
       await this.loadInitialData();
@@ -185,7 +185,7 @@ export const dataMethods = {
     try {
       const response = await apiFetch(editing ? `/api/categories/${editing.id}` : '/api/categories', {
         method: editing ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
+        headers: { 'Content-Type': 'application/json', 'X-AyGift-Browser': this.adminSession },
         body: JSON.stringify(this.categoryForm)
       });
       if (!response.ok) throw new Error('Enregistrement impossible');

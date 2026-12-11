@@ -24,7 +24,7 @@ Each item needs a name and a category reference, by ID or by name.
 - **Item structure** lists all supported fields and provides a valid JSON template.
 - **Copy template** copies the JSON. If the clipboard is unavailable, the text is selected for manual copying. **Insert into field** fills an empty field directly.
 - Opening help or copying the template preserves text already entered. Invalid JSON produces a clear error.
-- A partially successful import keeps the valid entries and reports errors by entry. The result shows the number of items created.
+- A partially successful import keeps the valid entries and reports errors by entry. A category created for an entry is saved along with that valid entry. The result shows the number of items created.
 
 ## Acceptance checks
 

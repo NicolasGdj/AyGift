@@ -1,3 +1,5 @@
+import { render as quickNavigationRender } from '/render/quick-navigation.js';
+import { render as uiIconRender } from '/render/ui-icon.js';
 const iconPaths = {
   gift: 'M3 8h18v4H3z M5 12v8h14v-8 M12 8v12 M12 8H8a2.5 2.5 0 1 1 2.5-2.5L12 8Zm0 0h4a2.5 2.5 0 1 0-2.5-2.5L12 8Z',
   send: 'M12 19V5m-6 6 6-6 6 6',
@@ -28,9 +30,7 @@ const iconPaths = {
 export const uiIcon = {
   props: { name: String },
   computed: { path() { return iconPaths[this.name]; } },
-  template: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    :stroke-width="['grip', 'more'].includes(name) ? 3 : 1.8" stroke-linecap="round"
-    stroke-linejoin="round" aria-hidden="true" focusable="false"><path :d="path"></path></svg>`
+  render: uiIconRender
 };
 
 export const quickNavigation = {
@@ -95,13 +95,7 @@ export const quickNavigation = {
       });
     }
   },
-  template: `<nav class="quick-nav" aria-label="Navigation rapide">
-    <strong class="quick-title">Navigation rapide</strong>
-    <div ref="list" class="quick-list" :style="indicator" @pointerleave="hovered = ''">
-      <a v-for="link in links" :key="link.id" :href="'#' + link.id" :aria-current="current === link.id ? 'location' : null"
-        @click.prevent="jump(link.id)" @pointerenter="hovered = $event.pointerType === 'mouse' ? link.id : ''">{{ link.label }}</a>
-    </div>
-  </nav>`
+  render: quickNavigationRender
 };
 
 const menuListeners = new WeakMap();

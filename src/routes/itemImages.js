@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { CatalogInputError } from '../catalog/input.js';
 
 const maxBytes = 2 * 1024 * 1024;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -15,12 +16,12 @@ function imageExtension(bytes) {
 
 export function readCroppedImage(data) {
   if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > Math.ceil(maxBytes / 3) * 4) {
-    throw new Error('Image invalide ou trop volumineuse.');
+    throw new CatalogInputError('Image invalide ou trop volumineuse.');
   }
   const bytes = Buffer.from(data, 'base64');
   const extension = imageExtension(bytes);
   if (bytes.length > maxBytes || !extension) {
-    throw new Error('Image invalide ou trop volumineuse.');
+    throw new CatalogInputError('Image invalide ou trop volumineuse.');
   }
   return { bytes, extension };
 }

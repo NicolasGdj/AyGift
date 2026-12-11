@@ -1,16 +1,24 @@
-const adminSessionKey = 'aygift:superadmin';
+import { createApp } from '/vendor/vue.js';
+import { render } from '/render/sas-admin.js';
 
-Vue.createApp({
+createApp({
+  render,
   data() {
     return {
-      token: null, accounts: [], accountsLoaded: false, name: '', slug: '',
+      adminSession: null, accounts: [], accountsLoaded: false, name: '', slug: '',
       password: '', enableOtp: false, busy: false, error: '', notice: '', setup: null, resetAccount: null,
       categories: [], accountCategory: '', editingCategory: null, categoryName: '', categoryDisplayName: ''
     };
   },
   mounted() {
-    this.token = sessionStorage.getItem(adminSessionKey);
-    if (this.token) this.run(this.loadAccounts);
+    sessionStorage.removeItem('aygift:superadmin');
+    this.run(async () => {
+      const response = await fetch('/api/sas/session', { headers: { 'X-AyGift-Browser': 'superadmin' } });
+      if (response.status === 401) return;
+      if (!response.ok) throw new Error('Session indisponible.');
+      this.adminSession = true;
+      await this.loadAccounts();
+    });
   },
   methods: {
     async run(action) {
@@ -27,12 +35,11 @@ Vue.createApp({
       }
     },
     async request(path, { method = 'GET', body } = {}) {
-      const headers = {};
-      if (this.token) headers.Authorization = `Bearer ${this.token}`;
+      const headers = { 'X-AyGift-Browser': 'superadmin' };
       if (body) headers['Content-Type'] = 'application/json';
       const response = await fetch('/api/sas' + path, { method, headers, body: body && JSON.stringify(body) });
-      if (response.status === 401 && this.token) {
-        this.logout();
+      if (response.status === 401 && this.adminSession) {
+        this.clearAccountState();
         throw new Error('Session expirée. Reconnectez-vous.');
       }
       const result = await response.json().catch(() => ({}));
@@ -44,9 +51,8 @@ Vue.createApp({
       const code = new FormData(form).get('code');
       form.reset();
       return this.run(async () => {
-        const { token } = await this.request('/login', { method: 'POST', body: { code } });
-        this.token = token;
-        sessionStorage.setItem(adminSessionKey, token);
+        await this.request('/login', { method: 'POST', body: { code } });
+        this.adminSession = true;
         await this.loadAccounts();
       });
     },
@@ -57,11 +63,16 @@ Vue.createApp({
       this.accountsLoaded = true;
     },
     logout() {
-      sessionStorage.removeItem(adminSessionKey);
+      return this.run(async () => {
+        await this.request('/logout', { method: 'POST' });
+        this.clearAccountState();
+      });
+    },
+    clearAccountState() {
       for (const key of Object.keys(sessionStorage)) {
         if (key.startsWith('aygift:delegate:')) sessionStorage.removeItem(key);
       }
-      this.token = null;
+      this.adminSession = null;
       this.accounts = [];
       this.categories = [];
       this.accountsLoaded = false;
@@ -146,9 +157,9 @@ Vue.createApp({
     },
     openCatalog(account) {
       return this.run(async () => {
-        const { token } = await this.request(`/accounts/${account.slug}/session`, { method: 'POST' });
+        await this.request(`/accounts/${account.slug}/session`, { method: 'POST' });
         const path = '/' + account.slug;
-        sessionStorage.setItem('aygift:delegate:' + path, token);
+        sessionStorage.setItem('aygift:delegate:' + path, '1');
         location.assign(path);
       });
     }

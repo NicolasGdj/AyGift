@@ -1,0 +1,89 @@
+.roulette-panel { width: min(100%, 60rem); margin-inline: auto; padding: clamp(.8rem, 4vw, 2rem); }
+.roulette-window {
+  --roulette-tile: clamp(7.5rem, 22vw, 11rem);
+  --roulette-gap: .65rem;
+  position: relative;
+  height: clamp(10rem, 27vw, 13.5rem);
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  overflow: hidden;
+}
+.roulette-track {
+  position: absolute;
+  inset-block: .85rem;
+  left: 50%;
+  display: flex;
+  gap: var(--roulette-gap);
+  width: max-content;
+  transform: translate3d(calc(-.5 * var(--roulette-tile) - var(--roulette-index) * (var(--roulette-tile) + var(--roulette-gap))), 0, 0);
+}
+.roulette-tile {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 2.6rem;
+  width: var(--roulette-tile);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  overflow: hidden;
+}
+.roulette-tile .product-photo { width: 100%; height: 100%; min-height: 0; padding: .5rem; }
+.roulette-tile-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.2;
+  padding: .25rem .5rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  font-size: .85rem;
+  font-weight: 650;
+}
+.roulette-tile-winner { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -2px; }
+.roulette-marker { position: absolute; inset-block: 0; left: 50%; width: 1.1rem; transform: translateX(-50%); pointer-events: none; }
+.roulette-marker::before, .roulette-marker::after { content: ""; position: absolute; inset-inline: 0; height: .7rem; background: var(--accent); }
+.roulette-marker::before { top: 0; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.roulette-marker::after { bottom: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.roulette-window[data-roulette-style="spotlight"] {
+  --roulette-tile: clamp(8.5rem, 27vw, 13rem);
+  --roulette-gap: .9rem;
+  --roulette-scene: color-mix(in srgb, var(--accent) 15%, var(--surface));
+  height: clamp(11rem, 29vw, 14.5rem);
+  background: radial-gradient(ellipse at center, var(--surface), var(--roulette-scene) 70%);
+}
+[data-roulette-style="spotlight"] .roulette-marker {
+  inset-block: .52rem;
+  width: calc(var(--roulette-tile) + .5rem);
+  border: 2px solid var(--accent);
+  border-radius: .85rem;
+  box-shadow: 0 0 .9rem color-mix(in srgb, var(--accent) 32%, transparent);
+}
+[data-roulette-style="spotlight"] .roulette-marker::before,
+[data-roulette-style="spotlight"] .roulette-marker::after {
+  inset-inline: calc(50% - .4rem) auto;
+  width: .8rem;
+  height: .42rem;
+}
+[data-roulette-style="spotlight"] .roulette-marker::before { top: -.5rem; }
+[data-roulette-style="spotlight"] .roulette-marker::after { bottom: -.5rem; }
+.roulette-window[data-roulette-style="spotlight"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--roulette-scene), transparent 18% 82%, var(--roulette-scene));
+  pointer-events: none;
+}
+.roulette-status { text-align: var(--section-align); overflow-wrap: anywhere; }
+.roulette-result { font-size: clamp(1.4rem, 5vw, 2.15rem); font-weight: 720; }
+.roulette-status .reservation-badge { margin-top: .45rem; }
+.roulette-panel .actions { justify-content: center; }
+.roulette-settings { display: grid; align-items: start; gap: .85rem; max-width: 72rem; }
+.roulette-settings > .panel { min-width: 0; }
+.roulette-preview-content { display: grid; gap: .65rem; min-width: 0; text-align: center; }
+.roulette-preview-content > .btn { justify-self: center; }
+.roulette-preview-content > .hint { white-space: pre-line; overflow-wrap: anywhere; }
+:is(.roulette-preview-content, .roulette-panel) .btn { max-width: 100%; overflow-wrap: anywhere; }
+@media (min-width: 54rem) {
+  .roulette-settings { grid-template-columns: minmax(0, .9fr) minmax(0, 1.15fr); }
+}

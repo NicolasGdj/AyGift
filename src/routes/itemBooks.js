@@ -1,5 +1,6 @@
 import express from 'express';
 import { Transaction } from 'sequelize';
+import { positiveId } from '../catalog/input.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { createGuestToken, isAnonymousBooking, normalizeGuestName, ownsBooking, readGuest } from '../middleware/guest.js';
 
@@ -23,7 +24,7 @@ router.post('/session', (req, res) => {
 router.get('/:itemId', requireGuest, async (req, res, next) => {
   const { Item, ItemBook } = req.catalog;
   try {
-    const item = await Item.findByPk(req.params.itemId);
+    const item = await Item.findByPk(positiveId(req.params.itemId));
     if (!item || item.owned) return res.status(404).json({ error: 'Article indisponible.' });
 
     const rows = await ItemBook.findAll({
@@ -44,11 +45,12 @@ router.post('/', requireGuest, async (req, res, next) => {
   const { sequelize, Item, ItemBook } = req.catalog;
   try {
     const { item_id, interested } = req.body || {};
-    if (typeof interested !== 'boolean') return res.sendStatus(400);
+    const id = positiveId(item_id);
+    if (!id || typeof interested !== 'boolean') return res.sendStatus(400);
 
     // Serialize the read and write so two sessions with the same name create only one reservation.
     const result = await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
-      const item = await Item.findByPk(item_id, { transaction });
+      const item = await Item.findByPk(id, { transaction });
       if (!item || item.owned) return null;
 
       const where = { item_id: item.id };
@@ -73,9 +75,10 @@ router.post('/', requireGuest, async (req, res, next) => {
 
 router.delete('/:itemId?', authenticateToken, async (req, res, next) => {
   try {
-    if (req.user.role !== 'admin') return res.sendStatus(403);
     const { itemId } = req.params;
-    await req.catalog.ItemBook.destroy({ where: itemId ? { item_id: itemId } : {} });
+    const id = positiveId(itemId);
+    if (itemId && !id) return res.sendStatus(404);
+    await req.catalog.ItemBook.destroy({ where: id ? { item_id: id } : {} });
     res.sendStatus(204);
   } catch (error) {
     next(error);

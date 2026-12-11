@@ -1,111 +1,70 @@
 # AyGift
 
-AyGift is a self-hosted gift list application with a guest catalog, reservations, and an administration interface for managing items, categories, and page settings.
+AyGift is a self-hosted gift list. Guests can browse and reserve gifts, and administrators can manage the catalog and its pages.
 
-See the [product specifications](src/docs/specs/README.md) for user journeys, feature requirements, and acceptance criteria.
+**Standalone** serves one catalog at `/`. **SAS** serves multiple catalogs with separate data and URLs such as `/kevin`. The SAS administration page is at `/admin`.
 
-| Mode | Who it serves | Where to go |
-| --- | --- | --- |
-| **Standalone** (default) | One list with a configured owner | Open `/` for the gift list and owner sign-in. |
-| **SAS** | Multiple accounts, each with a separate list and SQLite database | Browse catalogs at `/` or share a catalog URL such as `/kevin`. Manage accounts from `/admin`. |
+## Try it on Linux
 
-## Quick start
-
-Use Node.js 22 or later. From the repository root, install the dependencies, set up the owner’s one-time password (OTP), and start AyGift in Standalone mode.
+Install Node.js 22 or later. Start the demo from the repository root.
 
 ```sh
 cd src
 npm ci
+npm run dev
+```
+
+Open `http://127.0.0.1:3000`. Use **000000** to sign in as the demo administrator, or enter **Camille Martin** as a guest to see an existing reservation.
+
+For the SAS demo, stop the first server and run `APP_MODE=sas npm run dev` from `src`. Open `/demo` with the owner password **00000000**, or open `/admin` with the SuperAdmin code **000000**. The demos use their default local data and store changes under `src/data/demo/`. [Demo settings](src/docs/specs/local-demo.md)
+
+## Run your own catalog
+
+Run the following commands from `src` after installing the dependencies with `npm ci`.
+
+### Standalone
+
+```sh
 node manage-2fa.js
 npm start
 ```
 
-Scan the QR code with an authenticator app, then open `http://localhost:3000`. Use the current code to sign in as the owner. The setup command creates `.2fa-secret.json` on first run and reuses the saved secret on subsequent runs.
-
-### Development demo
-
-From `src`, run `npm ci` once and then `npm run dev`. Open `http://127.0.0.1:3000` and use **000000** to sign in as administrator. As a guest, enter **Camille Martin** to see a reservation already made under that name.
-
-The demo includes a Top 3, recent gifts, category carousels, the roulette, purchased items, reservations, and examples on the profile and gift preferences pages. Demo edits persist in `src/data/demo/` across restarts. Set `DATABASE_PATH` explicitly to work with a different Standalone database.
-
-With `APP_MODE=sas` and no `SAS_DATA_DIR` or `SAS_JWT_SECRET`, the development demo opens at `/demo`. Its owner password is **00000000**. The local SuperAdmin code at `/admin` is **000000**.
-
-### Try SAS locally
-
-From `src`, start AyGift with `APP_MODE=sas` and leave `SAS_JWT_SECRET` unset.
-
-```sh
-APP_MODE=sas npm start
-```
-
-In PowerShell, run `$env:APP_MODE = 'sas'` before `npm start`.
-
-Open `http://localhost:3000/admin` and enter `000000`. This setup code works on direct localhost connections, both at `/admin` and on individual catalog pages. AyGift generates a temporary session signing key for each launch. Restarting signs everyone out and preserves saved accounts and catalogs.
-
-## Configuration
-
-For local use, add settings to `.env` at the repository root. AyGift reads it at startup, including when launched from `src`. Environment variables already set on the process take precedence. Restart AyGift after editing `.env`.
-
-Set `OPEN_AI` in `.env` to enable the Agent. For containers, pass settings as environment variables. Relative data paths resolve from the working directory.
-
-The `npm run dev` terminal shows request and response details for requests made directly from localhost. Sensitive values and encrypted reasoning are masked. Other requests log usage and status without their payloads.
-
-The Agent accepts 100 requests per catalog per UTC day and 300 per server per UTC day. Store the generated `agent-usage.sqlite` with the Standalone database directory or the SAS data directory to retain quotas across restarts. These limits apply to AyGift's own API usage.
-
-### General and Standalone
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `APP_MODE` | `standalone` | Select `standalone` or `sas`. |
-| `PORT` | `3000` | HTTP port. |
-| `OWNER` | `Owner` | Default display name for the Standalone owner. |
-| `DATABASE_PATH` | `./database.sqlite` | Path to the Standalone SQLite database. Point this to your existing database when upgrading. |
-| `JWT_SECRET` | Generated for each launch | Standalone session signing key. Use a random secret of at least 32 bytes to preserve sessions across restarts. |
-| `OPEN_AI` | Unset | Server-side OpenAI API key. Enables the Agent for catalog administrators in both modes. |
-| `OPEN_AI_MODEL` | `gpt-6-luna` | Optional Responses API model override. Use a model with function calling and Web search support. |
+Scan the QR code with an authenticator app. Open `http://127.0.0.1:3000` and use the current code to sign in. The setup command saves the authenticator secret in `src/.2fa-secret.json` and reuses it on subsequent runs.
 
 ### SAS
 
-| Variable | Description |
-| --- | --- |
-| `SAS_JWT_SECRET` | Persistent session signing key of at least 32 bytes, distinct from `JWT_SECRET`. Set it for a public deployment. |
-| `SAS_ADMIN_TOTP_SECRET` | Base32 secret for the SuperAdmin’s authenticator app. When unset or empty, SAS uses the `base32` value in `src/.2fa-secret.json`. One of these sources must provide a valid secret when `SAS_JWT_SECRET` is set. |
-| `SAS_DATA_DIR` | Directory containing the account database, catalog databases, and uploads. The default is `./data/sas`. Keep it outside the public directory. |
-| `SAS_TRUST_PROXY` | Optional trusted reverse proxy IP address or CIDR range. AyGift uses the client address for sign-in rate limiting. |
-
-## Deploy SAS
-
-1. To keep an existing authenticator entry, keep its `src/.2fa-secret.json` in place and leave `SAS_ADMIN_TOTP_SECRET` unset. In a container, mount the file at `/usr/src/app/.2fa-secret.json`, ideally read-only. For a dedicated SuperAdmin secret, run `node manage-2fa.js --sas` from `src`, scan the QR code, and set `SAS_ADMIN_TOTP_SECRET` to the printed Base32 value. Each run generates a new secret.
-2. Generate a signing key with the command below and save the output as `SAS_JWT_SECRET`.
-3. Set `APP_MODE=sas` and start AyGift with `npm start` or Docker. Serve the app over HTTPS and restrict access to the data directory and secrets.
-
 ```sh
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+node manage-2fa.js --sas
+node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'
 ```
 
-With Docker, the default SAS data directory is `/usr/src/app/data/sas`. Mount a persistent volume there or at the path specified by `SAS_DATA_DIR`. Back up the entire directory to retain accounts, catalogs, and uploads.
+Scan the QR code, then set `APP_MODE=sas` in the repository-root `.env`. Set `SAS_ADMIN_TOTP_SECRET` to the Base32 secret printed by the first command and `SAS_JWT_SECRET` to the key printed by the second command. If you already have `src/.2fa-secret.json`, you can leave `SAS_ADMIN_TOTP_SECRET` unset to reuse that authenticator.
 
-## Manage SAS accounts
+Run `npm start`, sign in at `/admin`, and create a catalog account. Set a password of at least eight characters, generate a QR code for the owner’s authenticator app, or use both. Share the catalog URL with guests.
 
-1. Sign in to `/admin` with the SuperAdmin’s authenticator code.
-2. Create an account with a display name and a URL slug such as `kevin`. Set a password of at least 8 characters, generate an OTP QR code, or enable both. Download the QR code when it is generated and share it privately with the owner.
-3. Share the catalog URL, such as `/kevin`. Guests can browse and reserve gifts using the link. Owners can sign in to manage their own catalog with their password or OTP. The SuperAdmin can manage any catalog from `/admin` or sign in on its page with the SuperAdmin OTP.
-4. As the owner, choose **Sécurité** from the account menu in your catalog to change your password, generate or replace an OTP QR code, or do both at once. If your account has a password, enter that current password. If your account uses OTP only, enter a fresh code from your authenticator to enroll a first password or replace the QR code. Scan or download a new QR code before leaving the page.
+## Configuration
 
-The SAS home page publicly lists the display name and link for each catalog. From `/admin`, the SuperAdmin can select **Réinitialiser le mot de passe** and enter a fresh SuperAdmin code to set a new password for that account. The reset preserves the account’s OTP and revokes its existing administrator sessions. After upgrading, sign in again as the owner to access **Sécurité**. Each code generated by an authenticator app can be used once.
+AyGift reads `.env` from the repository root. Process environment variables take precedence. Relative paths below assume you start AyGift from `src`.
 
-Use **Catégories** in `/admin` to create groups such as *Famille* or *Amis*, then assign a category to each account. The home page groups the catalog cards by category. Leave **Titre public** empty to separate a group visually without displaying a heading. Accounts without a category appear together at the end.
+| Variable | Purpose |
+| --- | --- |
+| `APP_MODE` | `standalone` by default, or `sas`. |
+| `PORT` | HTTP port. Defaults to `3000`. |
+| `OWNER` | Display name of the Standalone catalog owner. |
+| `DATABASE_PATH` | Standalone SQLite database. Defaults to `./database.sqlite`. Point it to your existing database when upgrading. |
+| `JWT_SECRET` | Standalone signing key. Set a random key of at least 32 bytes to keep sessions across restarts. |
+| `SAS_DATA_DIR` | SAS databases and uploads. Defaults to `./data/sas`. |
+| `TRUST_PROXY` | Trusted reverse proxy IP address or CIDR range. SAS also accepts the legacy `SAS_TRUST_PROXY` setting. |
+| `OPEN_AI` | Optional server-side API key for the admin Agent. [Agent settings](src/docs/specs/admin-agent.md) |
 
-## Data and backups
+For public deployments, serve AyGift over HTTPS. If a reverse proxy handles TLS, set `TRUST_PROXY` to its IP address or subnet and restrict direct access to AyGift’s HTTP port. Keep secrets and databases outside the public directory. Without a SAS signing key, SAS listens only on loopback and signs everyone out on restart.
 
-For Standalone backups, keep the configured SQLite database, `.2fa-secret.json`, and the contents of `src/public/images/uploads/`. SAS stores its data separately and starts each new catalog empty. Switching back to Standalone restores access to the configured Standalone database.
+## Backups
 
-Uploaded and cropped images are saved with the catalog. In SAS, images added by URL are loaded directly from the original host.
+- **Standalone** — Keep the SQLite database, `src/.2fa-secret.json`, and `src/public/images/uploads/`.
+- **SAS** — Keep the entire `SAS_DATA_DIR` and the SuperAdmin authenticator secret. With the provided [Dockerfile](Dockerfile), the default data directory is `/usr/src/app/data/sas`.
+- Keep your configured signing keys. If you use the Agent, also keep `agent-usage.sqlite`.
 
-## Tests
+## Development
 
-Run `npm test` from `src` to check Standalone database compatibility, SAS sign-in, and isolation between catalogs.
-
-## Troubleshooting
-
-If WSL reports `invalid ELF header` for `node_sqlite3.node`, the shared `node_modules` directory likely contains the Windows build of SQLite. Run `npm rebuild sqlite3` from `src` inside WSL, using the same environment that runs AyGift. If you switch between Windows and WSL regularly, use separate checkouts so each environment can keep its own native dependencies.
+Run `npm test` from `src`. Start with the [product specifications](src/docs/specs/README.md) for user journeys and [production architecture](src/docs/specs/production-and-security.md) for the application structure.

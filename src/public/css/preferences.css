@@ -1,0 +1,28 @@
+.preference-layout { display: grid; gap: 1rem; max-width: 46rem; }
+.preference-copy { white-space: pre-line; overflow-wrap: anywhere; }
+.profile-layout { max-width: 62rem; grid-template-columns: minmax(0, 1fr); }
+.profile-category { min-width: 0; margin: 0; }
+.profile-category h2 { overflow-wrap: anywhere; }
+.profile-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; padding: .8rem; border: 1px solid var(--line); border-radius: .7rem; }
+.profile-picker { justify-items: stretch; background: var(--tint); }
+.profile-picker > button { justify-self: start; }
+.profile-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.profile-table-wrap, .profile-carousel { min-width: 0; }
+.profile-table { width: 100%; border-collapse: collapse; text-align: start; }
+.profile-table th, .profile-table td { padding: .6rem .75rem; border-bottom: 1px solid var(--line); text-align: start; overflow-wrap: anywhere; }
+.profile-table thead { background: var(--tint); }
+.profile-carousel { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; overflow-wrap: anywhere; }
+.tab-title-fields { display: grid; align-content: start; gap: .75rem; }
+.tab-guest-fields { display: grid; gap: .5rem; padding-top: .55rem; border-top: 1px solid var(--line); }
+.tab-guest-fields textarea { min-height: 4rem; }
+.favorite-palette {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(7rem, 100%), 1fr));
+  gap: .7rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.favorite-palette li { display: grid; gap: .4rem; font-size: .9rem; font-weight: 650; overflow-wrap: anywhere; }
+.palette-swatch { display: block; height: 3.25rem; border: 1px solid var(--line); border-radius: .55rem; }
+.avoid-examples { padding-inline-start: 1.25rem; margin: 0; overflow-wrap: anywhere; }

@@ -19,17 +19,17 @@ export const settingsMethods = {
       document.documentElement.style.setProperty(name, value);
     }
   },
-  async loadSettings(token) {
-    const response = await apiFetch(token ? '/api/config/admin' : '/api/config', {
+  async loadSettings(session) {
+    const response = await apiFetch(session ? '/api/config/admin' : '/api/config', {
       cache: 'no-store',
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
+      headers: session ? { 'X-AyGift-Browser': session } : {}
     });
     if (!response.ok) throw new Error('Réglages indisponibles');
     const { owner, settings, agentEnabled } = await response.json();
     this.defaultOwner = owner;
-    this.agentEnabled = Boolean(token && agentEnabled);
+    this.agentEnabled = Boolean(session && agentEnabled);
     this.applySettings(settings);
-    if (token) this.adminSettingsReady = true;
+    if (session) this.adminSettingsReady = true;
   },
   async saveSettings() {
     if (this.savingSettings || !this.adminSettingsReady) return;
@@ -38,7 +38,7 @@ export const settingsMethods = {
     try {
       const response = await apiFetch('/api/config', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
+        headers: { 'Content-Type': 'application/json', 'X-AyGift-Browser': this.adminSession },
         body: submitted
       });
       if (!response.ok) throw new Error('Réglages invalides ou session expirée');
@@ -116,7 +116,7 @@ export const settingsMethods = {
   async refreshAfterAgent() {
     const { settings, draft } = this;
     try {
-      await this.loadSettings(this.token);
+      await this.loadSettings(this.adminSession);
       for (const [field, value] of Object.entries(draft)) {
         if (field === 'colors') {
           for (const [color, previous] of Object.entries(value)) {

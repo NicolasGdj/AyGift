@@ -1,7 +1,7 @@
 import { apiFetch } from '../catalog-api.js';
-const getAuthHeaders = (token) => ({
+const getAuthHeaders = (session) => ({
   'Content-Type': 'application/json',
-  Authorization: `Bearer ${token}`
+  'X-AyGift-Browser': session
 });
 
 const currency = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -124,7 +124,7 @@ export const itemMethods = {
     try {
       const response = await apiFetch(`/api/items/${item.id}`, {
         method: 'PUT',
-        headers: getAuthHeaders(this.token),
+        headers: getAuthHeaders(this.adminSession),
         body: JSON.stringify(body)
       });
       if (!response.ok) throw new Error('Mise à jour impossible');
@@ -147,7 +147,7 @@ export const itemMethods = {
     try {
       const response = await apiFetch(`/api/items/${item.id}/reactivate`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.token}` }
+        headers: { 'X-AyGift-Browser': this.adminSession }
       });
       if (!response.ok) throw new Error('Article indisponible');
       if (this.selectedItem?.id === item.id) this.closeItemDetail();
@@ -174,7 +174,7 @@ export const itemMethods = {
       } else {
         const response = await apiFetch(editing ? `/api/items/${editing.id}` : '/api/items', {
           method: editing ? 'PUT' : 'POST',
-          headers: getAuthHeaders(this.token),
+          headers: getAuthHeaders(this.adminSession),
           body: JSON.stringify(payload)
         });
         if (!response.ok) {
@@ -221,7 +221,7 @@ export const itemMethods = {
     if (!confirm(question)) return;
     try {
       const response = await apiFetch(item ? `/api/bookings/${item.id}` : '/api/bookings', {
-        method: 'DELETE', headers: getAuthHeaders(this.token)
+        method: 'DELETE', headers: getAuthHeaders(this.adminSession)
       });
       if (!response.ok) throw new Error('Suppression impossible');
       this.showNotification('Réservations effacées.');
@@ -232,7 +232,7 @@ export const itemMethods = {
   async deleteItem(item) {
     if (!confirm(`Supprimer l’article « ${item.name} » ?`)) return;
     try {
-      const response = await apiFetch(`/api/items/${item.id}`, { method: 'DELETE', headers: getAuthHeaders(this.token) });
+      const response = await apiFetch(`/api/items/${item.id}`, { method: 'DELETE', headers: getAuthHeaders(this.adminSession) });
       if (!response.ok) throw new Error('Suppression impossible');
       this.selectedItem = null;
       await this.loadInitialData();

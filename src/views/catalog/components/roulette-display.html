@@ -1,0 +1,10 @@
+<div v-if="tiles.length" class="roulette-window" :data-roulette-style="styleName" aria-hidden="true">
+    <div ref="track" class="roulette-track" :style="{ '--roulette-index': position }">
+      <div v-for="(tile, index) in tiles" :key="index + '-' + tile.id" class="roulette-tile"
+        :class="{ 'roulette-tile-winner': winner && index === position }">
+        <product-photo :src="tile.image" eager></product-photo>
+        <span class="roulette-tile-name">{{ tile.name }}</span>
+      </div>
+    </div>
+    <div class="roulette-marker"></div>
+  </div>

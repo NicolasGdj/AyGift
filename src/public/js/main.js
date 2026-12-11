@@ -1,3 +1,9 @@
+import { createApp, defineAsyncComponent, markRaw } from '/vendor/vue.js';
+import { render as catalogRender } from '/render/catalog.js';
+import { reservationBadge } from './components/reservation-badge.js';
+import { itemCard } from './components/item-card.js';
+import { productPhoto } from './components/product-photo.js';
+import { giftShelf } from './components/gift-shelf.js';
 import { authMethods } from './methods/auth.js';
 import { dataMethods, emptyPage } from './methods/data.js';
 import { formatPrice, itemMethods } from './methods/items.js';
@@ -15,22 +21,9 @@ import { reorderList } from './reorder-list.js';
 import { articlePicker } from './article-picker.js';
 import { menuDirective, quickNavigation, uiIcon } from './navigation.js';
 import { priceRange } from './price-range.js';
-import { agentChat } from './agent-chat.js';
-import { agentProposal } from './agent-proposal.js';
-import { agentTopEditor } from './agent-top-editor.js';
 
-const partials = ['welcome', 'main', 'admin', 'pages-admin', 'page-dialogs', 'modals', 'bulk', 'notifications', 'agent', 'agent-proposal', 'gift-shelf', 'item-card'];
-const templates = await Promise.all(partials.map(async (name) => {
-  const response = await fetch(`/composants/${name}.html`);
-  if (!response.ok) throw new Error(`Impossible de charger ${name}`);
-  return response.text();
-}));
-const app = document.getElementById('app');
-const pagesTemplate = templates[partials.indexOf('pages-admin')];
-app.innerHTML = templates.slice(0, -2).filter((_, index) => !['pages-admin', 'agent', 'agent-proposal'].includes(partials[index]))
-  .join('').replace('<!-- admin-pages -->', () => pagesTemplate);
-
-Vue.createApp({
+createApp({
+  render: catalogRender,
   data() {
     return {
       showWelcome: true,
@@ -47,7 +40,7 @@ Vue.createApp({
       defaultOwner: 'Owner',
       isAdmin: false,
       agentEnabled: false,
-      token: null,
+      adminSession: null,
       credentialStatus: null,
       credentialsPending: false,
       credentialsError: '',
@@ -84,8 +77,8 @@ Vue.createApp({
       profileLoading: false,
       profileError: false,
       pageViews,
-      pageTemplates: Vue.markRaw(pageTemplates),
-      profileBlockTypes: Vue.markRaw(profileBlockTypes),
+      pageTemplates: markRaw(pageTemplates),
+      profileBlockTypes: markRaw(profileBlockTypes),
       showPageTemplates: false,
       activePageSection: null,
       profileEditor: null,
@@ -142,7 +135,7 @@ Vue.createApp({
       imageRatio: 'original',
       imageCropActive: false,
       imageCropFrame: 0,
-      imagePointers: Vue.markRaw(new Map()),
+      imagePointers: markRaw(new Map()),
       imageRequest: 0,
       notifications: [],
       showBulkImport: false,
@@ -263,124 +256,14 @@ Vue.createApp({
 .component('quick-navigation', quickNavigation)
 .component('ui-icon', uiIcon)
 .component('price-range', priceRange)
-.component('agent-chat', { ...agentChat, template: templates[partials.indexOf('agent')] })
-.component('agent-proposal', { ...agentProposal, template: templates[partials.indexOf('agent-proposal')] })
-.component('agent-top-editor', agentTopEditor)
+.component('agent-chat', defineAsyncComponent(() => import('./agent-chat.js')))
 .component('reorder-list', reorderList)
 .component('article-picker', articlePicker)
 .component('roulette-display', rouletteDisplay)
-.component('gift-shelf', {
-  props: {
-    items: Array, categories: Object, preview: Boolean, pending: Object, layout: String, ranked: Boolean,
-    carousel: Boolean, podium: Boolean, label: String, page: Object, examplesOnly: Boolean, rankOffset: { type: Number, default: 0 }
-  },
-  emits: ['details', 'interest', 'more'],
-  data() {
-    return { canScrollBack: false, canScrollForward: false, drag: null, dragging: false, suppressClick: false };
-  },
-  mounted() {
-    this.resizeObserver = new ResizeObserver(() => {
-      cancelAnimationFrame(this.resizeFrame);
-      this.resizeFrame = requestAnimationFrame(this.updateScrollControls);
-    });
-    this.resizeObserver.observe(this.$refs.track);
-  },
-  updated() { this.updateScrollControls(); },
-  beforeUnmount() {
-    this.resizeObserver?.disconnect();
-    cancelAnimationFrame(this.resizeFrame);
-  },
-  methods: {
-    updateScrollControls() {
-      const track = this.$refs.track;
-      this.canScrollBack = this.carousel && track.scrollLeft > 1;
-      this.canScrollForward = this.carousel && track.scrollLeft + track.clientWidth < track.scrollWidth - 1;
-    },
-    scroll(direction) {
-      const track = this.$refs.track;
-      track.scrollBy({ left: direction * track.clientWidth * .8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    },
-    startDrag(event) {
-      this.suppressClick = false;
-      const track = event.currentTarget;
-      if (!this.carousel || event.pointerType !== 'mouse' || event.button !== 0 ||
-          track.scrollWidth <= track.clientWidth || event.target.closest('.interest-button, .shelf-page, [data-shelf-action]')) return;
-      this.drag = { pointer: event.pointerId, x: event.clientX, scroll: track.scrollLeft };
-    },
-    moveDrag(event) {
-      if (this.drag?.pointer !== event.pointerId) return;
-      const movement = event.clientX - this.drag.x;
-      if (!this.dragging && Math.abs(movement) < 6) return;
-      const track = event.currentTarget;
-      if (!this.dragging) {
-        this.dragging = true;
-        track.setPointerCapture(event.pointerId);
-      }
-      track.scrollLeft = this.drag.scroll - movement;
-    },
-    endDrag(event) {
-      if (this.drag?.pointer !== event.pointerId) return;
-      this.suppressClick = this.dragging;
-      this.drag = null;
-      this.dragging = false;
-    },
-    leaveTrack() {
-      if (!this.dragging) this.drag = null;
-    },
-    preventNativeDrag(event) {
-      if (this.carousel) event.preventDefault();
-    },
-    preventDragClick(event) {
-      if (!this.suppressClick || event.detail === 0) return;
-      this.suppressClick = false;
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  },
-  template: templates.at(-2)
-})
-.component('product-photo', {
-  props: { src: String, eager: Boolean },
-  emits: ['unavailable'],
-  data() { return { failedSource: null }; },
-  computed: {
-    placeholder() { return !this.src || this.src === this.failedSource; }
-  },
-  watch: {
-    src() { this.failedSource = null; }
-  },
-  methods: {
-    showPlaceholder() {
-      if (this.placeholder) return;
-      this.failedSource = this.src;
-      this.$emit('unavailable');
-    }
-  },
-  template: `<span v-if="placeholder" class="product-photo photo-placeholder" aria-hidden="true">
-    <svg class="mystery-illustration" viewBox="0 0 128 96" fill="none" focusable="false">
-      <ellipse cx="64" cy="82" rx="33" ry="5" fill="currentColor" opacity=".12"/>
-      <path d="M37 40h54v32a6 6 0 0 1-6 6H43a6 6 0 0 1-6-6V40Z" class="mystery-box"/>
-      <path d="M32 44h64L84 26H44L32 44Z" class="mystery-lid"/>
-      <path d="M37 44h54v7H37z" fill="currentColor" opacity=".11"/>
-      <path d="M58 57a6 6 0 1 1 9 5c-1.6 1-3 2-3 4m0 5h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-      <path d="M24 28v12m-6-6h12m75 14v10m-5-5h10M61 13v8m-4-4h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".65"/>
-    </svg>
-    </span>
-    <img v-else :key="src" :src="src" class="product-photo" alt="" decoding="async"
-    :loading="eager ? 'eager' : 'lazy'" @error="showPlaceholder">`
-})
-.component('item-card', {
-  props: ['item', 'category', 'preview', 'interested', 'count', 'pending', 'priority', 'podium', 'examplesOnly', 'readOnly'],
-  emits: ['details', 'interest'],
-  methods: { formatPrice },
-  template: templates.at(-1)
-})
-.component('reservation-badge', {
-  props: { count: Number, interested: Boolean },
-  template: `<span v-if="interested || count > 0" class="reservation-badge">
-    {{ interested ? 'Réservé par vous' : 'Déjà réservé' }}<span v-if="count > 1"> · {{ count }}</span>
-  </span>`
-})
+.component('gift-shelf', giftShelf)
+.component('product-photo', productPhoto)
+.component('item-card', itemCard)
+.component('reservation-badge', reservationBadge)
 .directive('modal', { mounted: dialog => dialog.showModal(), beforeUnmount: dialog => dialog.close() })
 .directive('menu', menuDirective)
-.mount(app);
+.mount('#app');

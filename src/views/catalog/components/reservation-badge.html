@@ -1,0 +1,3 @@
+<span v-if="interested || count > 0" class="reservation-badge">
+    {{ interested ? 'Réservé par vous' : 'Déjà réservé' }}<span v-if="count > 1"> · {{ count }}</span>
+  </span>

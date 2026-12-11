@@ -35,7 +35,7 @@ export const bulkMethods = {
     try { parsed = JSON.parse(this.bulkJson); } catch (e) { this.showNotification('JSON invalide', 'error'); return; }
     try {
       const headers = { 'Content-Type': 'application/json' };
-      if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+      if (this.adminSession) headers['X-AyGift-Browser'] = this.adminSession;
       const response = await apiFetch('/api/items/bulk', { method: 'POST', headers, body: JSON.stringify(parsed) });
       const data = await response.json();
       if (response.ok || response.status === 207) {

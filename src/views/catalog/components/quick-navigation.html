@@ -1,0 +1,7 @@
+<nav class="quick-nav" aria-label="Navigation rapide">
+    <strong class="quick-title">Navigation rapide</strong>
+    <div ref="list" class="quick-list" :style="indicator" @pointerleave="hovered = ''">
+      <a v-for="link in links" :key="link.id" :href="'#' + link.id" :aria-current="current === link.id ? 'location' : null"
+        @click.prevent="jump(link.id)" @pointerenter="hovered = $event.pointerType === 'mouse' ? link.id : ''">{{ link.label }}</a>
+    </div>
+  </nav>

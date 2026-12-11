@@ -5,7 +5,8 @@ import { Op, UniqueConstraintError } from 'sequelize';
 import { authenticateToken, SAS_JWT_SECRET, SAS_LOCAL_SETUP, signTenantToken } from '../middleware/auth.js';
 import { consumeOtp, createLoginLimiter, hashPassword, matchOtpStep, newOtp, tenantCredentialStatus, verifyPassword } from '../sasCredentials.js';
 import { isDirectLocalRequest } from '../middleware/localRequest.js';
-import { expireCatalogAgentSessions } from './agent.js';
+import { expireAgentSession, expireCatalogAgentSessions } from './agent.js';
+import { browserSession, clearDelegatedSessions, clearSession, sendSession, sessionCredential } from '../middleware/sessionCookies.js';
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const reservedSlugs = new Set(['admin', 'api', 'composants', 'images', 'js', 'vendor']);
@@ -21,7 +22,7 @@ const validPassword = password => typeof password === 'string' && password.lengt
 const normalizeOtp = code => typeof code === 'string' ? code.replace(/\s/g, '') : '';
 
 function requireSuperAdmin(req, res, next) {
-  const token = req.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  const token = sessionCredential(req, 'superadmin');
   try {
     req.superAdmin = jwt.verify(token, SAS_JWT_SECRET, { algorithms: ['HS256'], audience: adminAudience, subject: 'superadmin' });
   } catch {
@@ -68,13 +69,23 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
       const token = jwt.sign({}, SAS_JWT_SECRET, {
         algorithm: 'HS256', audience: adminAudience, subject: 'superadmin', expiresIn: '1h'
       });
-      res.json({ token });
+      sendSession(req, res, token, 'superadmin', 3600);
     } catch (error) {
       next(error);
     }
   });
 
+  admin.post('/logout', (req, res) => {
+    if (browserSession(req) === 'superadmin') {
+      clearSession(req, res, 'superadmin');
+      clearDelegatedSessions(req, res).forEach(expireAgentSession);
+    }
+    res.sendStatus(204);
+  });
+
   admin.use(requireSuperAdmin);
+
+  admin.get('/session', (_req, res) => res.sendStatus(204));
 
   admin.get('/categories', async (_req, res, next) => {
     try {
@@ -199,7 +210,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
   admin.post('/accounts/:slug/session', findAccount, (req, res) => {
     const expiresIn = req.superAdmin.exp - Math.floor(Date.now() / 1000);
     if (expiresIn < 1) return res.sendStatus(401);
-    res.json({ token: signTenantToken(req.account, { expiresIn }) });
+    sendSession(req, res, signTenantToken(req.account, { expiresIn }), 'delegated', expiresIn, {}, req.account);
   });
 
   tenantLogin.post('/login', limitLogin, parseLogin, async (req, res, next) => {
@@ -215,11 +226,18 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
         const code = password.replace(/\s/g, '');
         const where = { id: tenant.id, credentialsVersion: tenant.credentialsVersion };
         owner = await consumeOtp(Account, where, tenant.otpSecret, code);
-        if (!owner) delegated = (await verifyAdminOtp(req, code)).verified;
+        if (!owner) {
+          const result = await verifyAdminOtp(req, code);
+          if (result.retryAfter) return res.set('Retry-After', String(result.retryAfter)).status(429)
+            .json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
+          delegated = result.verified;
+        }
       }
       if (!owner && !delegated) return res.status(401).json({ error: 'Identifiants invalides.' });
       const credentials = owner ? tenantCredentialStatus(tenant) : undefined;
-      res.json({ success: true, token: signTenantToken(tenant, { owner }), credentials });
+      const expiresIn = owner ? 86400 : 3600;
+      sendSession(req, res, signTenantToken(tenant, { owner, expiresIn }), owner ? 'owner' : 'delegated',
+        expiresIn, { success: true, credentials, delegated: !owner });
     } catch (error) {
       next(error);
     }
@@ -264,8 +282,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
       expireCatalogAgentSessions(id);
 
       const account = { ...tenant.get(), ...credentials };
-      res.json({
-        token: signTenantToken(account, { owner: true }),
+      sendSession(req, res, signTenantToken(account, { owner: true }), 'owner', 86400, {
         credentials: tenantCredentialStatus(account),
         qrCode
       });

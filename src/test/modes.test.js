@@ -38,8 +38,8 @@ async function startServer(t, config, cwd = source) {
     }),
     exited.then(() => { throw new Error(output || 'AyGift stopped before startup'); })
   ]);
-  return async (url, { method = 'GET', body, token, guest, ip } = {}) => {
-    const headers = {};
+  return async (url, { method = 'GET', body, token, guest, ip, headers = {} } = {}) => {
+    headers = { ...headers };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (guest) headers['X-AyGift-Guest'] = guest;
     if (body) headers['Content-Type'] = 'application/json';
@@ -55,6 +55,95 @@ async function startServer(t, config, cwd = source) {
 
 const otp = (secret, time = Math.floor(Date.now() / 1000)) =>
   speakeasy.totp({ secret, encoding: 'base32', time });
+
+test('both deployment modes ask search engines to skip all catalogs and assets', { timeout: 20000 }, async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-robots-'));
+  const [standalone, sas] = await Promise.all([
+    startServer(t, { DATABASE_PATH: '' }, folder),
+    startServer(t, { APP_MODE: 'sas', SAS_DATA_DIR: '', SAS_JWT_SECRET: '' }, folder)
+  ]);
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  for (const [request, pages] of [
+    [standalone, ['/', '/api/config']],
+    [sas, ['/', '/admin', '/demo', '/demo/api/config']]
+  ]) {
+    const robots = await request('/robots.txt');
+    assert.equal(robots.status, 200);
+    assert.match(robots.headers.get('content-type'), /^text\/plain\b/);
+    assert.equal(robots.data.trim().replace(/\r\n/g, '\n'), 'User-agent: *\nDisallow: /');
+    for (const url of [...pages, '/images/item-placeholder.png']) {
+      const response = await request(url);
+      assert.equal(response.status, 200, url);
+      assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow, noimageindex', url);
+    }
+  }
+});
+
+test('browser sessions are private and scoped to the current catalog and role', { timeout: 20000 }, async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-browser-auth-'));
+  const request = await startServer(t, {
+    APP_MODE: 'sas', SAS_DATA_DIR: folder, SAS_JWT_SECRET: '', TRUST_PROXY: '127.0.0.1'
+  });
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const browser = (kind, cookie) => ({ 'X-AyGift-Browser': kind, ...(cookie && { Cookie: cookie }) });
+  const cookie = response => {
+    assert.equal(response.data.token, undefined);
+    const header = response.headers.get('set-cookie');
+    assert.match(header, /HttpOnly/);
+    assert.match(header, /SameSite=Strict/);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    return header.split(';')[0];
+  };
+  const root = await request('/api/sas/login', {
+    method: 'POST', body: { code: '000000' }, headers: browser('superadmin')
+  });
+  assert.equal(root.status, 200);
+  const rootHeaders = browser('superadmin', cookie(root));
+  for (const slug of ['alice', 'bob']) {
+    assert.equal((await request('/api/sas/accounts', { method: 'POST', headers: rootHeaders,
+      body: { slug, name: slug, password: initialPassword } })).status, 201);
+  }
+  const ownerLogin = await request('/alice/api/auth/login', {
+    method: 'POST', headers: { ...browser('owner'), 'X-Forwarded-Proto': 'https' },
+    body: { method: 'password', password: initialPassword }
+  });
+  assert.equal(ownerLogin.status, 200);
+  assert.match(ownerLogin.headers.get('set-cookie'), /; Secure/);
+  assert.match(ownerLogin.headers.get('strict-transport-security'), /max-age=31536000/);
+  const ownerHeaders = browser('owner', cookie(ownerLogin));
+  assert.equal((await request('/alice/api/config/admin', { headers: ownerHeaders })).status, 200);
+  assert.equal((await request('/alice/api/config/admin')).status, 401);
+  assert.equal((await request('/bob/api/config/admin', { headers: ownerHeaders })).status, 401);
+  assert.equal((await request('/api/sas/accounts', { headers: { ...ownerHeaders, 'X-AyGift-Browser': 'superadmin' } })).status, 401);
+  assert.equal((await request('/alice/api/config/admin', { headers: { ...ownerHeaders, 'Sec-Fetch-Site': 'same-site' } })).status, 401);
+  assert.equal((await request('/alice/api/config/admin', { headers: { Cookie: ownerHeaders.Cookie } })).status, 401);
+  const delegated = await request('/api/sas/accounts/bob/session', { method: 'POST', headers: rootHeaders });
+  assert.equal(delegated.status, 200);
+  const delegatedHeaders = browser('delegated', cookie(delegated));
+  assert.equal((await request('/bob/api/config/admin', { headers: delegatedHeaders })).status, 200);
+  assert.equal((await request('/alice/api/config/admin', { headers: delegatedHeaders })).status, 401);
+  assert.equal((await request('/bob/api/auth/credentials', { method: 'PUT', headers: delegatedHeaders, body: {} })).status, 403);
+  const verified = await request('/alice/api/auth/verify', { headers: ownerHeaders });
+  assert.deepEqual(verified.data.user, { role: 'admin', user: 'alice' });
+
+  const imported = await request('/alice/api/items/bulk', { method: 'POST', headers: ownerHeaders, body: [
+    { name: 'Valid item', category_name: 'Valid category' },
+    { name: 'Invalid item', category_name: 'Unused category', price: -1 }
+  ] });
+  assert.equal(imported.status, 207);
+  assert.equal(imported.data.created.length, 1);
+  assert.equal(imported.data.errors.length, 1);
+  assert.deepEqual((await request('/alice/api/categories')).data.map(category => category.name), ['Valid category']);
+
+  const logout = await request('/alice/api/auth/logout', { method: 'POST', headers: ownerHeaders });
+  assert.equal(logout.status, 204);
+  assert.match(logout.headers.get('set-cookie'), /^aygift-owner-[\da-f-]+=;/);
+  const catalog = await request('/alice');
+  assert.match(catalog.headers.get('content-security-policy'), /script-src 'self';/);
+  assert.equal((await request('/composants/welcome.html')).status, 404);
+  assert.equal((await request('/render/catalog.js')).status, 200);
+  assert.equal((await request('/alice/api/items?limit=201')).status, 400);
+});
 
 test('Agent proposals require approval and each request starts a new conversation', { timeout: 20000 }, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'aygift-agent-test-'));

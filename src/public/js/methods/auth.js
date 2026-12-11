@@ -1,5 +1,5 @@
 import { publicSiteSettings } from '../settings.js';
-import { apiFetch, delegatedSessionKey, sessionKey } from '../catalog-api.js';
+import { apiFetch, delegatedSessionKey, legacySessionKey } from '../catalog-api.js';
 
 export const authMethods = {
   selectGuest() {
@@ -14,19 +14,19 @@ export const authMethods = {
   },
   async restoreSession() {
     try {
-      const stores = this.isSasCatalog ? [[sessionStorage, delegatedSessionKey], [localStorage, sessionKey]] : [[localStorage, sessionKey]];
-      for (const [storage, key] of stores) {
-        const token = storage.getItem(key);
-        if (!token) continue;
-        const response = await apiFetch('/api/auth/verify', { headers: { Authorization: `Bearer ${token}` } });
+      localStorage.removeItem(legacySessionKey);
+      const delegated = this.isSasCatalog && sessionStorage.getItem(delegatedSessionKey) === '1';
+      if (this.isSasCatalog && !delegated) sessionStorage.removeItem(delegatedSessionKey);
+      for (const session of delegated ? ['delegated', 'owner'] : ['owner']) {
+        const response = await apiFetch('/api/auth/verify', { headers: { 'X-AyGift-Browser': session } });
         if (response.status === 401 || response.status === 403) {
-          storage.removeItem(key);
+          if (session === 'delegated') sessionStorage.removeItem(delegatedSessionKey);
           continue;
         }
         if (!response.ok) throw new Error('Session indisponible');
         const { user, credentials } = await response.json();
         if (user?.role === 'admin') {
-          await this.enterAdmin(token, credentials);
+          await this.enterAdmin(session, credentials);
           return;
         }
       }
@@ -34,13 +34,13 @@ export const authMethods = {
       this.showNotification('Impossible de vérifier la session administrateur.', 'error');
     }
   },
-  async enterAdmin(token, credentials) {
-    this.token = token;
+  async enterAdmin(session, credentials) {
+    this.adminSession = session;
     this.isAdmin = true;
     this.credentialStatus = credentials || null;
     this.adminView = 'articles';
     try {
-      await this.loadSettings(token);
+      await this.loadSettings(session);
     } catch {
       this.showNotification('Impossible de charger les réglages administrateur.', 'error');
     }
@@ -56,13 +56,15 @@ export const authMethods = {
     try {
       const response = await apiFetch('/api/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-AyGift-Browser': 'owner' },
         body: JSON.stringify({ password, method: this.loginMethod })
       });
       const data = await response.json();
       if (response.ok && data.success) {
-        localStorage.setItem(sessionKey, data.token);
-        await this.enterAdmin(data.token, data.credentials);
+        if (data.delegated) sessionStorage.setItem(delegatedSessionKey, '1');
+        else if (this.isSasCatalog) sessionStorage.removeItem(delegatedSessionKey);
+        event.target.reset();
+        await this.enterAdmin(data.delegated ? 'delegated' : 'owner', data.credentials);
       } else if (response.status === 429) {
         this.loginError = 'Trop de tentatives. Réessayez dans quelques minutes.';
       } else if (response.status === 401) {
@@ -94,12 +96,12 @@ export const authMethods = {
       return;
     }
 
-    const token = this.token;
+    const session = this.adminSession;
     this.credentialsPending = true;
     try {
       const response = await apiFetch('/api/auth/credentials', {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: { 'X-AyGift-Browser': session, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           password: password || undefined, enableOtp,
           currentPassword: fields.get('currentPassword') ?? undefined,
@@ -107,7 +109,7 @@ export const authMethods = {
         })
       });
       const result = await response.json();
-      if (this.token !== token) return;
+      if (this.adminSession !== session) return;
       if (!response.ok) {
         this.credentialsError = response.status === 401 || response.status === 403
           ? 'Reconnectez-vous en tant que propriétaire pour modifier vos identifiants.'
@@ -120,12 +122,10 @@ export const authMethods = {
       this.credentialsQrCode = result.qrCode || '';
       this.credentialsNotice = 'Identifiants mis à jour. Les autres sessions de ce catalogue ont été déconnectées.';
       this.credentialsPending = false;
-      this.token = result.token;
-      localStorage.setItem(sessionKey, result.token);
     } catch {
-      if (this.token === token) this.credentialsError = 'Impossible de modifier les identifiants.';
+      if (this.adminSession === session) this.credentialsError = 'Impossible de modifier les identifiants.';
     } finally {
-      if (this.token === token) this.credentialsPending = false;
+      if (this.adminSession === session) this.credentialsPending = false;
     }
   },
   async setGuestName() {
@@ -155,10 +155,20 @@ export const authMethods = {
       this.guestPending = false;
     }
   },
-  logout() {
-    localStorage.removeItem(sessionKey);
+  async logout() {
+    if (this.adminSession) {
+      try {
+        const response = await apiFetch('/api/auth/logout', {
+          method: 'POST', headers: { 'X-AyGift-Browser': this.adminSession }
+        });
+        if (!response.ok) throw new Error('Déconnexion indisponible');
+      } catch {
+        this.showNotification('Déconnexion indisponible. Réessayez.', 'error');
+        return;
+      }
+    }
     if (this.isSasCatalog) sessionStorage.removeItem(delegatedSessionKey);
-    this.token = null;
+    this.adminSession = null;
     this.credentialStatus = null;
     this.credentialsPending = false;
     this.credentialsError = '';

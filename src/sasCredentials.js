@@ -25,17 +25,21 @@ export function newOtp(label) {
   return { secret, uri };
 }
 
-export function matchOtpStep(secret, code) {
+export function matchOtpStep(secret, code, { encoding = 'base32', window = 1 } = {}) {
   if (!secret || !/^[0-9]{6}$/.test(code)) return null;
   const time = Math.floor(Date.now() / 1000);
-  const match = speakeasy.totp.verifyDelta({ secret, encoding: 'base32', token: code, window: 1, time });
+  const match = speakeasy.totp.verifyDelta({ secret, encoding, token: code, window, time });
   return match ? Math.floor(time / 30) + match.delta : null;
 }
 
-// Claim the matched time step in SQLite so concurrent requests and restarts cannot reuse it.
-export async function consumeOtp(model, where, secret, code) {
-  const step = matchOtpStep(secret, code);
+export async function consumeOtp(model, where, secret, code, options) {
+  const step = matchOtpStep(secret, code, options);
   if (step === null) return false;
+  return claimOtpStep(model, where, step);
+}
+
+// Claim the matched time step in SQLite so concurrent requests and restarts cannot reuse it.
+export async function claimOtpStep(model, where, step) {
   const [updated] = await model.update({ lastOtpStep: step }, {
     where: { ...where, lastOtpStep: { [Op.lt]: step } }
   });

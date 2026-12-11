@@ -6,5 +6,5 @@ export function apiFetch(url, options) {
   return fetch(catalogPath + url, options);
 }
 
-export const sessionKey = isSasCatalog ? `aygift:catalog:${catalogPath}` : 'token';
 export const delegatedSessionKey = `aygift:delegate:${catalogPath}`;
+export const legacySessionKey = isSasCatalog ? `aygift:catalog:${catalogPath}` : 'token';

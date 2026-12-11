@@ -1,3 +1,4 @@
+import { markRaw } from '/vendor/vue.js';
 const maxLocalBytes = 25 * 1024 * 1024;
 const maxCroppedBytes = 2 * 1024 * 1024;
 const cropRatios = { square: 1, landscape: 4 / 3, portrait: 3 / 4 };
@@ -90,7 +91,7 @@ export const imageMethods = {
       await image.decode();
       if (request !== this.imageRequest) return;
       this.resetImage();
-      this.imageSource = Vue.markRaw(image);
+      this.imageSource = markRaw(image);
       await this.$nextTick();
       this.drawImageCrop();
       this.$refs.imageCanvas?.scrollIntoView({ block: 'nearest' });

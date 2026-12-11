@@ -1,0 +1,12 @@
+<span v-if="placeholder" class="product-photo photo-placeholder" aria-hidden="true">
+    <svg class="mystery-illustration" viewBox="0 0 128 96" fill="none" focusable="false">
+      <ellipse cx="64" cy="82" rx="33" ry="5" fill="currentColor" opacity=".12"/>
+      <path d="M37 40h54v32a6 6 0 0 1-6 6H43a6 6 0 0 1-6-6V40Z" class="mystery-box"/>
+      <path d="M32 44h64L84 26H44L32 44Z" class="mystery-lid"/>
+      <path d="M37 44h54v7H37z" fill="currentColor" opacity=".11"/>
+      <path d="M58 57a6 6 0 1 1 9 5c-1.6 1-3 2-3 4m0 5h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <path d="M24 28v12m-6-6h12m75 14v10m-5-5h10M61 13v8m-4-4h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".65"/>
+    </svg>
+    </span>
+    <img v-else :key="src" :src="src" class="product-photo" alt="" decoding="async"
+    :loading="eager ? 'eager' : 'lazy'" @error="showPlaceholder">

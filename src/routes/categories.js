@@ -1,81 +1,70 @@
 import express from 'express';
+import { Transaction } from 'sequelize';
+import { categoryFields, positiveId, respondToCatalogError } from '../catalog/input.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { removeUnusedImage } from './itemImages.js';
 
 const router = express.Router();
+const publicFields = ['id', 'name', 'description'];
 
-// GET all categories
-router.get('/', async (req, res) => {
-  const { Category } = req.catalog;
+router.get('/', async (req, res, next) => {
   try {
-    const categories = await Category.findAll();
-    res.json(categories);
+    res.json(await req.catalog.Category.findAll({ attributes: publicFields }));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    next(error);
   }
 });
 
-// GET single category
-router.get('/:id', async (req, res) => {
-  const { Category } = req.catalog;
+router.get('/:id', async (req, res, next) => {
   try {
-    const category = await Category.findByPk(req.params.id);
-    if (!category) {
-      return res.status(404).json({ error: 'Category not found' });
-    }
+    const category = await req.catalog.Category.findByPk(positiveId(req.params.id), { attributes: publicFields });
+    if (!category) return res.sendStatus(404);
     res.json(category);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    next(error);
   }
 });
 
-// POST new category
-router.post('/', authenticateToken, async (req, res) => {
-  const { Category } = req.catalog;
+router.post('/', authenticateToken, async (req, res, next) => {
   try {
-    const category = await Category.create(req.body);
+    const category = await req.catalog.Category.create(categoryFields(req.body));
     res.status(201).json(category);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    respondToCatalogError(error, res, next);
   }
 });
 
-// PUT update category
-router.put('/:id', authenticateToken, async (req, res) => {
-  const { Category } = req.catalog;
+router.put('/:id', authenticateToken, async (req, res, next) => {
   try {
-    const category = await Category.findByPk(req.params.id);
-    if (!category) {
-      return res.status(404).json({ error: 'Category not found' });
-    }
-    await category.update(req.body);
-    res.json(category);
+    const category = await req.catalog.Category.findByPk(positiveId(req.params.id));
+    if (!category) return res.sendStatus(404);
+    res.json(await category.update(categoryFields(req.body, true)));
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    respondToCatalogError(error, res, next);
   }
 });
 
-// DELETE category
-router.delete('/:id', authenticateToken, async (req, res) => {
-  const { Category, Item, ItemBook, images } = req.catalog;
+router.delete('/:id', authenticateToken, async (req, res, next) => {
+  const { sequelize, Category, Item, ItemBook, images } = req.catalog;
   try {
-    const category = await Category.findByPk(req.params.id);
-    if (!category) {
-      return res.status(404).json({ error: 'Category not found' });
-    }
-    // Fetch items to remove associated local images
-    const items = await Item.findAll({ where: { category_id: category.id } });
-    const itemIds = items.map(i => i.id);
-    if (itemIds.length) {
-      // Remove bookings in a single query
-      await ItemBook.destroy({ where: { item_id: itemIds } });
-      await Item.destroy({ where: { category_id: category.id } });
-      await Promise.all(items.map(item => removeUnusedImage(images, Item, item.image)));
-    }
-    await category.destroy();
-    res.status(204).send();
+    const id = positiveId(req.params.id);
+    if (!id) return res.sendStatus(404);
+    const items = await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+      const category = await Category.findByPk(id, { transaction });
+      if (!category) return null;
+      const items = await Item.findAll({ attributes: ['id', 'image'], where: { category_id: id }, transaction });
+      if (items.length) {
+        await ItemBook.destroy({ where: { item_id: items.map(item => item.id) }, transaction });
+        await Item.destroy({ where: { category_id: id }, transaction });
+      }
+      await category.destroy({ transaction });
+      return items;
+    });
+    if (!items) return res.sendStatus(404);
+    await Promise.all(items.map(item => removeUnusedImage(images, Item, item.image)));
+    res.sendStatus(204);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    next(error);
   }
 });
 
