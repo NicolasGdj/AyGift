@@ -32,8 +32,10 @@ export async function mountAssets(app) {
   const [renders, styles] = await Promise.all([compileViews(viewsDir), loadStyles()]);
   const sendAsset = filename => (_req, res) => res.sendFile(path.join(publicDir, filename));
   const vue = fileURLToPath(import.meta.resolve('vue/dist/vue.runtime.esm-browser.prod.js'));
+  const markdown = fileURLToPath(import.meta.resolve('markdown-it/browser'));
   app.get('/robots.txt', sendAsset('robots.txt'));
   app.get('/vendor/vue.js', (_req, res) => res.sendFile(vue));
+  app.get('/vendor/markdown-it.js', (_req, res) => res.type('js').sendFile(markdown));
   app.get('/render/:name.js', (req, res) => {
     const code = renders.get(req.params.name);
     if (code === undefined) return res.sendStatus(404);

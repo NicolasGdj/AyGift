@@ -1,7 +1,29 @@
 import { markRaw } from '/vendor/vue.js';
+import MarkdownIt from '/vendor/markdown-it.js';
 import { render } from '/render/agent.js';
 import { apiFetch } from './catalog-api.js';
 import { agentProposal } from './agent-proposal.js';
+
+const markdown = new MarkdownIt({ html: false, breaks: true });
+markdown.validateLink = url => /^https?:\/\//i.test(url);
+markdown.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
+  tokens[index].attrSet('target', '_blank');
+  tokens[index].attrSet('rel', 'noopener noreferrer');
+  return renderer.renderToken(tokens, index, options);
+};
+markdown.renderer.rules.image = (tokens, index, options, env, renderer) =>
+  markdown.utils.escapeHtml(renderer.renderInlineAsText(tokens[index].children, options, env));
+for (const rule of ['th_open', 'td_open']) {
+  markdown.renderer.rules[rule] = (tokens, index, options, _env, renderer) => {
+    const token = tokens[index];
+    const style = token.attrIndex('style');
+    if (style !== -1) {
+      const [[, alignment]] = token.attrs.splice(style, 1);
+      token.attrSet('class', alignment.replace('text-align:', 'agent-align-'));
+    }
+    return renderer.renderToken(tokens, index, options);
+  };
+}
 
 let socketScript;
 function loadSocketClient() {
@@ -23,12 +45,13 @@ export default {
   data() {
     return {
       state: null, channel: '', input: '', error: '', busy: false, disposed: false,
-      editing: false, photos: new Map(), socket: null, poller: null
+      editing: false, examplesOpen: false, photos: new Map(), socket: null, poller: null
     };
   },
   computed: {
     thinking() { return this.state?.phase === 'thinking'; },
-    working() { return this.busy || this.thinking || this.state?.phase === 'busy'; }
+    working() { return this.busy || this.thinking || this.state?.phase === 'busy'; },
+    formattedReply() { return markdown.render(this.state?.reply?.text || ''); }
   },
   mounted() { this.connect(); },
   beforeUnmount() {
@@ -174,11 +197,18 @@ export default {
         this.busy = false;
       }
     },
+    handleComposerEnter(event) {
+      // Some input methods report the final composition key as Enter with key code 229.
+      if (event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (!event.repeat) this.send();
+    },
     async send() {
       if (this.working || this.state?.message || !this.input.trim()) return;
       const message = this.input.trim();
       await this.perform('/turn', 'POST', { message }, () => {
         this.input = '';
+        this.examplesOpen = false;
         this.$nextTick(() => this.$refs.request?.focus());
       });
     },

@@ -10,6 +10,7 @@ const iconPaths = {
   close: 'm6 6 12 12M18 6 6 18',
   left: 'm15 6-6 6 6 6',
   right: 'm9 6 6 6-6 6',
+  down: 'm6 9 6 6 6-6',
   sliders: 'M4 7h8m4 0h4M4 17h3m4 0h9M12 4v6M7 14v6',
   grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
   more: 'M5 12h.01M12 12h.01M19 12h.01',

@@ -5,7 +5,7 @@ createApp({
   render,
   data() {
     return {
-      adminSession: null, accounts: [], accountsLoaded: false, name: '', slug: '',
+      adminSession: null, accounts: [], accountsLoaded: false, name: '', slug: '', importing: false,
       password: '', enableOtp: false, busy: false, error: '', notice: '', setup: null, resetAccount: null,
       categories: [], accountCategory: '', editingCategory: null, categoryName: '', categoryDisplayName: ''
     };
@@ -36,8 +36,9 @@ createApp({
     },
     async request(path, { method = 'GET', body } = {}) {
       const headers = { 'X-AyGift-Browser': 'superadmin' };
-      if (body) headers['Content-Type'] = 'application/json';
-      const response = await fetch('/api/sas' + path, { method, headers, body: body && JSON.stringify(body) });
+      const multipart = body instanceof FormData;
+      if (body && !multipart) headers['Content-Type'] = 'application/json';
+      const response = await fetch('/api/sas' + path, { method, headers, body: multipart ? body : body && JSON.stringify(body) });
       if (response.status === 401 && this.adminSession) {
         this.clearAccountState();
         throw new Error('Session expirée. Reconnectez-vous.');
@@ -82,6 +83,7 @@ createApp({
       this.resetForm();
     },
     resetForm() {
+      this.importing = false;
       this.name = '';
       this.slug = '';
       this.accountCategory = '';
@@ -90,15 +92,40 @@ createApp({
       this.error = '';
       this.setup = null;
     },
+    openImport() {
+      this.selectPasswordReset(null);
+      this.importing = true;
+      this.$nextTick(() => {
+        this.$refs.accountOptions.open = true;
+        this.$refs.archive.focus();
+      });
+    },
+    cancelImport() {
+      this.$refs.accountOptions.open = false;
+      this.resetForm();
+      this.$refs.openImport.focus();
+    },
     save() {
       return this.run(async () => {
-        const body = {
+        const fields = {
           name: this.name, slug: this.slug, password: this.password || undefined, enableOtp: this.enableOtp,
           categoryId: this.accountCategory ? Number(this.accountCategory) : null
         };
-        const { account, qrCode } = await this.request('/accounts', { method: 'POST', body });
+        const importing = this.importing;
+        let body = fields;
+        if (importing) {
+          const archive = this.$refs.archive.files[0];
+          if (archive.size > 64 * 1024 * 1024) throw new Error('Le fichier ZIP dépasse 64 Mio.');
+          body = new FormData();
+          body.set('account', JSON.stringify(fields));
+          body.set('archive', archive);
+        }
+        const { account, qrCode, missingPhotos } = await this.request(importing ? '/accounts/import' : '/accounts', { method: 'POST', body });
+        if (importing) this.$refs.accountOptions.open = false;
         this.resetForm();
-        this.notice = `Compte ${account.name} créé.`;
+        this.notice = importing ? `Catalogue ${account.name} importé. Adresse /${account.slug}.` : `Compte ${account.name} créé.`;
+        if (missingPhotos === 1) this.notice += ' Une photo est à remettre en ligne.';
+        if (missingPhotos > 1) this.notice += ` ${missingPhotos} photos sont à remettre en ligne.`;
         if (qrCode) this.setup = { name: account.name, slug: account.slug, image: qrCode };
         await this.loadAccounts();
       });

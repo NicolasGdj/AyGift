@@ -44,6 +44,68 @@ Run `npm start`, sign in at `/admin`, and create a catalog account. Set a passwo
 
 To change those credentials later, sign in directly to the catalog as its owner and open **Sécurité** in the admin navigation.
 
+### Migrate Standalone catalogs into an existing SAS
+
+Repeat these steps for each Standalone instance. Each becomes a separate SAS catalog at its own URL, such as `/kevin`. The SQLite copy preserves items, categories, reservations, and saved settings. The SAS account supplies the display name and new owner credentials.
+
+1. In the existing SAS, sign in at `/admin` and create a new account with an unused slug, the Standalone owner's display name, and a password, a new authenticator QR code, or both. Leave the new catalog unopened until after the copy.
+2. Stop the Standalone instance and the SAS service before copying. Back up both installations as described below. Identify the source `DATABASE_PATH` (default `src/database.sqlite`), source uploads folder (default `src/public/images/uploads/`), and the existing SAS service's `SAS_DATA_DIR`. For Docker, use the host paths for the mounted data, or copy the source files out of the stopped container first. Keep any SQLite `-wal` and `-shm` files alongside the source database if present.
+3. On the SAS host, run the following with Python 3, replacing the three paths and the slug. The script looks up the new account's ID in `accounts.sqlite` and installs the catalog under `catalogs/<account-id>/`. Use a fresh account with no catalog files. The script stops if that directory already exists.
+
+   ```sh
+   python3 - /path/to/standalone/database.sqlite /path/to/standalone/uploads /path/to/sas-data kevin <<'PY'
+   from contextlib import closing
+   from pathlib import Path
+   from shutil import copyfile
+   import sqlite3
+   import sys
+   from tempfile import TemporaryDirectory
+   from urllib.parse import unquote
+   from uuid import uuid4
+
+   database, uploads, sas_data = map(Path, sys.argv[1:4])
+   slug = sys.argv[4]
+   with closing(sqlite3.connect((sas_data / 'accounts.sqlite').resolve().as_uri() + '?mode=ro', uri=True)) as accounts:
+       account = accounts.execute('SELECT id FROM accounts WHERE slug = ?', (slug,)).fetchone()
+   if account is None:
+       raise SystemExit(f'Create the SAS account /{slug} in /admin first.')
+   target = sas_data / 'catalogs' / account[0]
+   if target.exists() or target.is_symlink():
+       raise SystemExit(f'Catalog directory already exists: {target}')
+
+   target.parent.mkdir(exist_ok=True)
+   with TemporaryDirectory(dir=target.parent) as temp:
+       catalog = Path(temp) / 'catalog'
+       images = catalog / 'uploads'
+       images.mkdir(parents=True)
+       with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as source:
+           with closing(sqlite3.connect(catalog / 'catalog.sqlite')) as dest, dest:
+               source.backup(dest)
+               prefix = '/images/uploads/'
+               for (url,) in dest.execute('SELECT DISTINCT image FROM items WHERE image GLOB ?', (prefix + '*',)).fetchall():
+                   name = unquote(url[len(prefix):])
+                   if not name or Path(name).name != name or name.startswith('.') or '\\' in name:
+                       print(f'Re-upload this photo after migration: {url}')
+                       continue
+                   photo = uploads / name
+                   extension = photo.suffix.lower().replace('.jpeg', '.jpg')
+                   if extension not in {'.jpg', '.png', '.webp'} or photo.is_symlink() or not photo.is_file():
+                       print(f'Re-upload this photo after migration: {url}')
+                       continue
+                   filename = f'{uuid4()}{extension}'
+                   copyfile(photo, images / filename)
+                   dest.execute('UPDATE items SET image = ? WHERE image = ?',
+                                (f'/{slug}/images/uploads/{filename}', url))
+       catalog.rename(target)
+   print(f'Catalog ready at /{slug}: {target}')
+   PY
+   ```
+
+4. Make sure the SAS service user can read and write the new catalog directory, database, and uploads. Restart SAS with its existing configuration. Sign in at `/<slug>` with the new owner credentials. Re-upload any photos reported by the script from your backup, converting older formats to JPEG, PNG, or WebP as needed. Remote image URLs stay as saved. If you entered an absolute URL pointing to the old Standalone host, update it or upload the photo before retiring that host.
+5. Check the categories, items, photos, published pages, and reservations. Sign in as a guest with the same name to verify an existing reservation, and open another SAS catalog to check that it still works. Share the new URL once these checks pass. Keep the Standalone backups until you have verified every migrated catalog.
+
+The SAS SuperAdmin retains the existing authenticator. Owners sign in with their SAS credentials and guests identify themselves again on the new catalog. Agent usage history stays in the Standalone backup.
+
 ## Configuration
 
 AyGift reads `.env` from the repository root. Process environment variables take precedence. Relative paths below assume you start AyGift from `src`.

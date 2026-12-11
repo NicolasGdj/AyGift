@@ -7,6 +7,7 @@ import { consumeOtp, createLoginLimiter, hashPassword, matchOtpStep, newOtp, ten
 import { isDirectLocalRequest } from '../middleware/localRequest.js';
 import { expireAgentSession, expireCatalogAgentSessions } from './agent.js';
 import { browserSession, clearDelegatedSessions, clearSession, sendSession, sessionCredential } from '../middleware/sessionCookies.js';
+import { archiveLimit, importStandalone, StandaloneImportError } from '../catalog/standalone-import.js';
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const reservedSlugs = new Set(['admin', 'api', 'composants', 'images', 'js', 'vendor']);
@@ -46,7 +47,7 @@ async function prepareCredentials({ password, enableOtp }, slug) {
   return { credentials, qrCode };
 }
 
-export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminSecret) {
+export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDirectory }, adminSecret) {
   const admin = express.Router();
   const tenantLogin = express.Router();
   const { limitLogin, limitCredentialUpdates, limitAdminOtp } = createLoginLimiter();
@@ -136,8 +137,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
     }
   });
 
-  admin.post('/accounts', parseLogin, async (req, res, next) => {
-    const body = req.body || {};
+  async function saveAccount(body, archive, res, next) {
     const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : '';
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const categoryId = body.categoryId ?? null;
@@ -147,12 +147,43 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
     try {
       if (!await validCategoryId(categoryId)) return res.status(400).json({ error: 'Choisissez une catégorie existante.' });
       const { credentials, qrCode } = await prepareCredentials(body, slug);
-      const account = await Account.create({ slug, name, categoryId, ...credentials });
-      res.status(201).json({ account: accountSummary(account), qrCode });
+      const account = Account.build({ slug, name, categoryId, ...credentials });
+      let missingPhotos;
+      if (archive) {
+        if (await lookupAccount(slug)) return res.status(409).json({ error: 'Cette adresse est déjà utilisée.' });
+        missingPhotos = await importStandalone(Buffer.from(await archive.arrayBuffer()), account, tenantDirectory(account));
+      } else {
+        await account.save();
+      }
+      res.status(201).json({ account: accountSummary(account), qrCode, missingPhotos });
     } catch (error) {
       if (error instanceof UniqueConstraintError) return res.status(409).json({ error: 'Cette adresse est déjà utilisée.' });
+      if (error instanceof StandaloneImportError) return res.status(422).json({ error: error.message });
       next(error);
     }
+  }
+
+  admin.post('/accounts', parseLogin, (req, res, next) => saveAccount(req.body || {}, null, res, next));
+
+  const parseArchive = express.raw({ type: 'multipart/form-data', limit: archiveLimit + 16384, inflate: false });
+  admin.post('/accounts/import', parseArchive, async (req, res, next) => {
+    let fields;
+    let archive;
+    try {
+      const form = await new Response(req.body, { headers: { 'Content-Type': req.get('content-type') || '' } }).formData();
+      fields = JSON.parse(form.get('account'));
+      archive = form.get('archive');
+    } catch {
+      return res.status(400).json({ error: 'Sélectionnez un fichier ZIP et renseignez le compte.' });
+    }
+    if (!fields || typeof fields !== 'object' || !(archive instanceof File) || !archive.size) {
+      return res.status(400).json({ error: 'Sélectionnez un fichier ZIP et renseignez le compte.' });
+    }
+    if (archive.size > archiveLimit) return res.status(413).json({ error: 'Le fichier ZIP dépasse 64 Mio.' });
+    return saveAccount(fields, archive, res, next);
+  }, (error, _req, res, next) => {
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'Le fichier ZIP dépasse 64 Mio.' });
+    next(error);
   });
 
   function lookupAccount(slug) {

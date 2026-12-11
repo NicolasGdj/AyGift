@@ -13,10 +13,13 @@
 - The Agent proceeds with reasonable assumptions for missing preferences and omits irreversible changes when the target is ambiguous. The validated draft and any sources appear immediately without a written summary. Read-only answers can mention important assumptions.
 - Edits preserve saved fields, entries, and order outside the requested change. An addition to an existing list or table keeps its existing entries.
 - The server uses structured tool calls to read specific articles or search the current catalog by name, description, category, price, or ownership. Read-only questions can return a result without changes to approve. Web search can supply product pages and photos. The interface displays available sources. External photo URLs are loaded by the browser.
-- The editable [Agent prompt](../../agent/prompt.txt) is loaded for each request. By default the Agent searches for a photo of each new item, honors any instruction to omit images, and uses the mystery item illustration when no suitable photo is available.
+- The editable [Agent prompt](../../agent/prompt.txt) is loaded for each request. Before proposing a new item, the Agent searches for a photo even when the name and category are the only fields supplied. It uses a supplied photo, honors requests to omit photos or avoid Web research, and uses the mystery item illustration when no suitable photo is available. If a request also edits a page, it does permitted product research before reading any saved page content.
 - When research is requested or needed, the Agent starts with one focused search per distinct product and follows any retailer specified by the administrator. It stops at the first suitable offer unless the administrator requests a comparison, and uses at most one follow-up to verify essential product information. It reuses a clear product photo from the merchant page or runs one targeted image search when needed.
 - For each new item, the Agent looks for a direct purchase page from a reputable seller for the exact product and variant. It cites the selected merchant and uses that page’s displayed price in euros when verifiable. The item can retain a verified purchase link when its price is unavailable.
-- Agent opens to a single composer. After sending, the user sees the current request, live progress, then the completed draft or a brief answer. An animated border highlights progress and respects reduced motion.
+- Agent opens to a single composer. The introduction leads with preparing new catalog items with product photos, prices, and purchase links, then mentions managing categories, pages, and site colors. After sending, the user sees the current request, live progress, then the completed draft or a brief answer. An animated border highlights progress and respects reduced motion.
+- In the composer, Enter sends the message and Shift+Enter inserts a line break. Confirming text composition keeps the input method's normal behavior.
+- **Exemples** opens and closes an animated list of sample requests for catalog items, categories, searches, page content, appearance, visibility, Top picks, and recent wishes. Examples are read-only and opening them preserves the composer text. The disclosure supports keyboard use and respects reduced motion.
+- Agent answers display Markdown formatting, including headings, emphasis, lists, tables, code, and HTTP or HTTPS links. Links open in a new tab. Raw HTML is displayed as text and embedded images are inactive.
 
 ## Draft and approval
 
@@ -48,7 +51,12 @@ Each action module defines its input schema, preview, and approved write. The [a
 
 - Verify that guests, disabled deployments, and other SAS catalogs cannot use the agent or read its drafts.
 - Propose a category and item in the same request. Verify the preview, edit the item, and confirm that the catalog changes only after approval.
+- On a narrow phone, verify that the introduction presents adding items to the catalog as the primary use and that the composer remains usable beneath it.
 - On a narrow phone, start with the composer and open a draft containing a new category and several items. Check the message, reply, category, and item carousel. Use touch or the controls to move between items, edit one in place, and verify that the preview updates.
+- At 320 px and on desktop, open and close **Exemples** with the pointer and keyboard. Check that the samples never fill or submit the composer, existing input stays intact, and reduced motion disables the animation.
+- In the composer, press Shift+Enter to create a line break and continue typing. Press Enter to send the multiline message once. Check that an empty message and an Enter key used to confirm text composition are not submitted.
+- Return an answer containing an emphasized list, a table, and an HTTPS link. Verify the layout on a narrow phone. Check that raw HTML, embedded images, and unsafe link schemes stay inactive.
+- Request a new named item with only its category and check for a suitable photo in the draft. Repeat with an explicit request to omit the photo, with a supplied photo, and with an unavailable photo. Check the mystery illustration when the item has no photo.
 - For a researched item, open the purchase link and check the merchant, variant, and displayed price. Check that a verified page with no price in euros can still be proposed with its purchase link.
 - Reject a draft, try a stale revision, and verify that neither changes stored data.
 - Approve or refuse a draft, then send another request. Verify the previous conversation is cleared from the interface and absent from the model input. Dismiss a read-only result and verify the composer returns.

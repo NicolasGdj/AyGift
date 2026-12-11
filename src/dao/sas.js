@@ -60,5 +60,5 @@ export async function openSas(directory) {
     return catalogs.get(tenant.id);
   }
 
-  return { Account, AccountCategory, SuperAdmin, catalogFor, imagesFor };
+  return { Account, AccountCategory, SuperAdmin, catalogFor, imagesFor, tenantDirectory };
 }

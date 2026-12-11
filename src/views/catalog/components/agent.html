@@ -6,18 +6,71 @@
     <header class="agent-intro">
       <span class="agent-avatar"><ui-icon name="sparkles"></ui-icon></span>
       <h2>Que souhaitez-vous faire ?</h2>
-      <p class="hint">Recherchez un article ou préparez des changements au catalogue et aux pages.</p>
+      <p class="hint">Préparez l’ajout d’articles au catalogue avec leur photo, leur prix et leur lien d’achat. Gérez aussi vos catégories, vos pages et les couleurs du site.</p>
     </header>
     <p v-if="state?.status" class="agent-notice" role="status"><ui-icon name="check"></ui-icon>{{ state.status }}</p>
     <form class="agent-composer" @submit.prevent="send">
       <label class="sr-only" for="agent-message">Votre demande</label>
-      <textarea id="agent-message" ref="composer" v-model="input" rows="2" maxlength="4000"
-        placeholder="Ex. Trouve trois jeux de société à moins de 25 €"
-        :disabled="!channel || working"></textarea>
+      <textarea id="agent-message" ref="composer" v-model="input" rows="2" maxlength="4000" enterkeyhint="send"
+        placeholder="Décrivez votre demande…"
+        :disabled="!channel || working" @keydown.enter.exact="handleComposerEnter"></textarea>
       <button type="submit" class="btn btn-primary agent-send" aria-label="Envoyer" :disabled="!channel || working || !input.trim()">
         <ui-icon name="send"></ui-icon>
       </button>
     </form>
+    <div class="agent-examples">
+      <button type="button" class="btn agent-examples-toggle" :aria-expanded="examplesOpen"
+        aria-controls="agent-examples" @click="examplesOpen = !examplesOpen">
+        <ui-icon name="sparkles"></ui-icon> Exemples <ui-icon name="down"></ui-icon>
+      </button>
+      <div id="agent-examples">
+        <Transition name="agent-examples-panel">
+          <div v-if="examplesOpen" class="agent-examples-panel">
+            <div class="agent-examples-grid">
+              <section class="agent-example-card">
+                <h3><ui-icon name="gift"></ui-icon> Articles</h3>
+                <ul>
+                  <li>« Ajoute Skyjo Action dans ma catégorie Jeux de société. »</li>
+                  <li>« Marque Azul comme déjà possédé et déplace-le dans Jeux de société. »</li>
+                  <li>« Retire le mug isotherme de mes idées cadeaux. »</li>
+                </ul>
+              </section>
+              <section class="agent-example-card">
+                <h3><ui-icon name="folder"></ui-icon> Catégories</h3>
+                <ul>
+                  <li>« Crée une catégorie Loisirs créatifs. »</li>
+                  <li>« Renomme Livres en Lecture et place-la en première position. »</li>
+                  <li>« Supprime ma catégorie Archives et ses articles. »</li>
+                </ul>
+              </section>
+
+              <section class="agent-example-card">
+                <h3><ui-icon name="text"></ui-icon> Pages</h3>
+                <ul>
+                  <li>« Ajoute les bougies aux exemples de ma page Pas pour moi. »</li>
+                  <li>« Ajoute ma pointure 42 au tableau des tailles de mon profil. »</li>
+                  <li>« Remplace le texte d’accueil par “Bienvenue sur ma liste de cadeaux !” »</li>
+                </ul>
+              </section>
+              <section class="agent-example-card">
+                <h3><ui-icon name="palette"></ui-icon> Apparence et visibilité</h3>
+                <ul>
+                  <li>« Donne à mon site un thème bleuté. »</li>
+                  <li>« Masque la roulette et affiche mon profil. »</li>
+                </ul>
+              </section>
+              <section class="agent-example-card">
+                <h3><ui-icon name="rotate"></ui-icon> Top 3 et envies récentes</h3>
+                <ul>
+                  <li>« Place Dixit en deuxième position de mon Top 3. »</li>
+                  <li>« Remonte le puzzle 1 000 pièces parmi mes envies récentes. »</li>
+                </ul>
+              </section>
+            </div>
+          </div>
+        </Transition>
+      </div>
+    </div>
   </template>
 
   <article v-else class="agent-turn" aria-label="Demande en cours">
@@ -30,8 +83,8 @@
     </div>
     <div v-else-if="state.reply?.text" class="agent-response">
       <span class="agent-avatar"><ui-icon name="sparkles"></ui-icon><span class="sr-only">Agent</span></span>
-      <div class="agent-response-copy">
-        <p class="agent-message-reply" aria-live="polite">{{ state.reply.text }}</p>
+      <div class="agent-response-copy" aria-live="polite">
+        <div class="agent-message-reply" v-html="formattedReply"></div>
       </div>
     </div>
     <p v-if="state.error" class="error-text" role="alert">{{ state.error }}</p>
