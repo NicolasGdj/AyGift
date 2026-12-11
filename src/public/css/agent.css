@@ -163,6 +163,7 @@
 .agent-card-copy { display: grid; gap: .25rem; min-width: 0; }
 .agent-card-copy :is(p, a, details) { font-size: .85rem; }
 .agent-action-label { color: var(--muted); font-size: .75rem; font-weight: 650; }
+.agent-card-controls { display: grid; gap: .35rem; }
 .agent-card-edit { border-radius: .65rem; }
 .agent-color { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
 .agent-color span { display: inline-flex; align-items: center; gap: .25rem; }

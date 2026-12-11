@@ -47,6 +47,34 @@ function positionPercent(offset, available) {
 }
 
 export const imageMethods = {
+  async openItemImage() {
+    this.imageEditor = {
+      url: this.itemForm.image,
+      crop: {
+        imageSource: this.imageSource,
+        imageRatio: this.imageRatio,
+        imageZoom: this.imageZoom,
+        imageX: this.imageX,
+        imageY: this.imageY,
+        imageRotate: this.imageRotate
+      }
+    };
+    await this.$nextTick();
+    this.drawImageCrop();
+  },
+  applyItemImage() {
+    if (this.imageLoading) return;
+    this.imageError = '';
+    this.imageDragging = false;
+    this.imageEditor = null;
+  },
+  cancelItemImage() {
+    const { url, crop } = this.imageEditor;
+    this.resetImage();
+    Object.assign(this, crop);
+    this.itemForm.image = url;
+    this.imageEditor = null;
+  },
   resetImage() {
     this.imageRequest++;
     this.imageSource = null;

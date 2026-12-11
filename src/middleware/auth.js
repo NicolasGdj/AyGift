@@ -7,8 +7,9 @@ export const JWT_SECRET = configuredSecret && configuredSecret !== 'aygift-secre
   && Buffer.byteLength(configuredSecret) >= 32 ? configuredSecret : randomBytes(32);
 export const SAS_LOCAL_SETUP = !process.env.SAS_JWT_SECRET;
 export const SAS_JWT_SECRET = process.env.SAS_JWT_SECRET || randomBytes(32);
+export const ownerSessionLifetime = 7 * 24 * 60 * 60;
 
-export function signTenantToken(tenant, { expiresIn = '1d', owner = false } = {}) {
+export function signTenantToken(tenant, { expiresIn, owner = false }) {
   return jwt.sign({ role: 'admin', version: tenant.credentialsVersion, owner }, SAS_JWT_SECRET,
     { algorithm: 'HS256', audience: 'aygift-sas-catalog', subject: tenant.id, expiresIn, jwtid: randomUUID() });
 }

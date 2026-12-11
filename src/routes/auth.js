@@ -1,7 +1,7 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { createHash, randomUUID } from 'node:crypto';
-import { JWT_SECRET, verifyToken } from '../middleware/auth.js';
+import { JWT_SECRET, ownerSessionLifetime, verifyToken } from '../middleware/auth.js';
 import { readOtpSecretFile } from '../otpSecretFile.js';
 import { claimOtpStep, createLoginLimiter, matchOtpStep, tenantCredentialStatus } from '../sasCredentials.js';
 import { isDirectLocalRequest } from '../middleware/localRequest.js';
@@ -10,7 +10,6 @@ import { expireAgentSession } from './agent.js';
 
 const router = express.Router();
 const { limitLogin } = createLoginLimiter();
-const lifespan = 86400;
 
 router.post('/login', limitLogin, express.json({ limit: '4kb' }), async (req, res, next) => {
   if (req.tenant) return res.sendStatus(404);
@@ -37,9 +36,9 @@ router.post('/login', limitLogin, express.json({ limit: '4kb' }), async (req, re
     const token = jwt.sign(
       { role: 'admin', ...(developmentOnly && { developmentOnly }) },
       JWT_SECRET,
-      { algorithm: 'HS256', expiresIn: lifespan, jwtid: randomUUID() }
+      { algorithm: 'HS256', expiresIn: ownerSessionLifetime, jwtid: randomUUID() }
     );
-    sendSession(req, res, token, 'owner', lifespan, { success: true });
+    sendSession(req, res, token, 'owner', ownerSessionLifetime, { success: true });
   } catch (error) {
     next(error);
   }

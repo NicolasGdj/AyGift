@@ -28,6 +28,7 @@ These documents define AyGift’s expected behavior and serve as the reference f
 | [Roulette](roulette.md) | Gift draws, dedicated settings, and preview before publication |
 | [Appearance and mobile experience](appearance.md) | Themes, layout, monogram, and motion |
 | [Modes, access, and data](modes-and-access.md) | Standalone, SAS, credentials, and compatibility |
+| [Standalone catalog import](standalone-import.md) | Importing a Standalone backup as a new SAS account |
 | [Production architecture and security](production-and-security.md) | Application structure, session isolation, safe browser responses, and deployment checks |
 | [Search engine exclusion](search-engine-exclusion.md) | Site-wide crawling and indexing directives |
 | [Local demo](local-demo.md) | Development startup, demo content, access, and persistence |

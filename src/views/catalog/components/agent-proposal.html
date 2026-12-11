@@ -10,6 +10,8 @@
               <span class="agent-action-label">{{ labels[preview.type] }}</span>
               <button type="button" class="btn back-btn" data-shelf-action :aria-label="'Modifier ' + preview.after.name"
                 :disabled="working || editIndex !== null" @click="openArticle(preview, index, false)"><ui-icon name="edit"></ui-icon> Modifier</button>
+              <button type="button" class="btn back-btn agent-remove" data-shelf-action :aria-label="'Retirer du brouillon : ' + preview.after.name"
+                :disabled="working || editIndex !== null" @click="removeAction(index)"><ui-icon name="minus"></ui-icon> Retirer</button>
             </div>
           </template>
         </item-card>
@@ -61,12 +63,14 @@
             </details>
           </div>
         </div>
-        <button v-if="preview.type === 'renew_interest'" type="button" class="btn back-btn icon-button"
-          :aria-label="'Retirer le renouvellement de ' + titleOf(preview)" :disabled="working || editIndex !== null"
-          @click="removeAction(index)"><ui-icon name="close"></ui-icon></button>
-        <button v-else type="button" class="btn back-btn icon-button agent-card-edit" :data-agent-edit="index"
-          :aria-label="'Modifier ' + titleOf(preview)" :aria-expanded="editIndex === index"
-          :disabled="working || editIndex !== null" @click="openEditor(index)"><ui-icon name="edit"></ui-icon></button>
+        <div class="agent-card-controls">
+          <button v-if="preview.type !== 'renew_interest'" type="button" class="btn back-btn icon-button agent-card-edit" :data-agent-edit="index"
+            :aria-label="'Modifier ' + titleOf(preview)" :aria-expanded="editIndex === index"
+            :disabled="working || editIndex !== null" @click="openEditor(index)"><ui-icon name="edit"></ui-icon></button>
+          <button v-if="isItem(preview)" type="button" class="btn back-btn icon-button agent-remove" title="Retirer du brouillon"
+            :aria-label="'Retirer du brouillon : ' + titleOf(preview)" :disabled="working || editIndex !== null"
+            @click="removeAction(index)"><ui-icon name="minus"></ui-icon></button>
+        </div>
         <div v-if="isPageChange(preview)" class="agent-page-review">
           <p v-if="preview.type === 'append_table_rows'" class="hint">
             {{ preview.before.rows.length }} {{ preview.before.rows.length === 1 ? 'ligne existante conservée' : 'lignes existantes conservées' }}.
@@ -140,6 +144,6 @@
   </div>
   <div v-if="editIndex === null" class="actions agent-approval">
     <button type="button" class="btn btn-primary" :disabled="working" @click="$emit('approve')"><ui-icon name="check"></ui-icon> Valider et appliquer</button>
-    <button type="button" class="btn back-btn" :disabled="working" @click="$emit('reject')">Refuser</button>
+    <button type="button" class="btn back-btn" :disabled="working" @click="$emit('reject')">Refuser le brouillon</button>
   </div>
 </section>

@@ -1,6 +1,7 @@
 import { createApp, defineAsyncComponent, markRaw } from '/vendor/vue.js';
 import { render as catalogRender } from '/render/catalog.js';
 import { reservationBadge } from './components/reservation-badge.js';
+import { itemActions } from './components/item-actions.js';
 import { itemCard } from './components/item-card.js';
 import { productPhoto } from './components/product-photo.js';
 import { giftShelf } from './components/gift-shelf.js';
@@ -125,6 +126,7 @@ createApp({
       itemSaving: false,
       itemSaveError: '',
       itemSavedNotice: '',
+      imageEditor: null,
       imageSource: null,
       imageLoading: false,
       imageError: '',
@@ -153,6 +155,16 @@ createApp({
       return this.rouletteConfig.buttonLabel || (this.rouletteResult ? 'Relancer la roulette' : 'Lancer la roulette');
     },
     bulkExampleJson() { return bulkExample(this.categoryList[0]?.id); },
+    itemActionHandlers() {
+      return {
+        duplicate: item => this.editItem(item, true),
+        renew: this.renewInterest,
+        'mark-owned': this.markOwned,
+        reactivate: this.reactivateItem,
+        'clear-reservations': this.resetAllBookings,
+        delete: this.deleteItem
+      };
+    },
     imageFrameRatio() { return this.imageSource ? cropGeometry(this.imageSource, this, this.imageZoom).ratio : 1; },
     isDraftPreview() { return this.isAdmin && this.adminView === 'preview'; },
     publicView() { return !this.isAdmin || this.isDraftPreview; },
@@ -265,6 +277,7 @@ createApp({
 .component('page-block-fields', pageBlockFields)
 .component('product-photo', productPhoto)
 .component('item-card', itemCard)
+.component('item-actions', itemActions)
 .component('reservation-badge', reservationBadge)
 .directive('modal', { mounted: dialog => dialog.showModal(), beforeUnmount: dialog => dialog.close() })
 .directive('menu', menuDirective)

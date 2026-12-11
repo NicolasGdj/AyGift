@@ -1,0 +1,11 @@
+<details ref="menu" class="action-menu" name="item-actions" v-menu>
+  <summary ref="trigger" class="btn back-btn icon-button" :aria-label="'Actions pour ' + item.name" title="Actions rapides"><ui-icon name="more"></ui-icon></summary>
+  <div class="action-menu-items">
+    <button type="button" @click="choose('duplicate')">Dupliquer</button>
+    <button v-if="!item.owned" type="button" @click="choose('renew')">Renouveler l’envie</button>
+    <button v-if="!item.owned" type="button" @click="choose('mark-owned')">Marquer comme possédé</button>
+    <button v-if="item.owned && includeReactivation" type="button" :disabled="reactivating" @click="choose('reactivate')">J’en veux encore !</button>
+    <button type="button" @click="choose('clear-reservations')">Effacer les réservations</button>
+    <button type="button" class="menu-danger" @click="choose('delete')">Supprimer l’article</button>
+  </div>
+</details>

@@ -19,6 +19,7 @@ async function openArchive(archive) {
   try {
     const zip = await yauzl.fromBufferPromise(archive, { strictFileNames: true });
     const photos = new Map();
+    const walFiles = new Set();
     let database;
     let expanded = 0;
     if (zip.entryCount > 10000) throw new StandaloneImportError('Le ZIP contient trop de fichiers.');
@@ -31,13 +32,17 @@ async function openArchive(archive) {
         if (database) throw new StandaloneImportError('Le ZIP doit contenir une seule base SQLite.');
         database = entry;
       }
-      const photo = /(?:^|\/)uploads\/([^/]+)$/.exec(name)?.[1];
-      if (photo) {
+      if (name.endsWith('-wal') && entry.uncompressedSize) walFiles.add(name);
+      const photo = path.posix.basename(name);
+      if (/(?:^|\/)uploads\/[^/]+$/.test(name) || /\.(?:jpe?g|png|webp)$/i.test(photo)) {
         if (photos.has(photo)) throw new StandaloneImportError('Plusieurs photos portent le même nom dans le ZIP.');
         photos.set(photo, entry);
       }
     }
     if (!database) throw new StandaloneImportError('Ajoutez la base SQLite Standalone au ZIP.');
+    if (walFiles.has(`${database.fileName}-wal`)) {
+      throw new StandaloneImportError('Créez une sauvegarde SQLite en un seul fichier, puis recréez le ZIP.');
+    }
     return { zip, database, photos };
   } catch (error) {
     if (error instanceof StandaloneImportError) throw error;
@@ -52,9 +57,14 @@ async function restoreImages(items, { zip, photos }, images) {
     if (!match) continue;
     const url = item.image;
     if (!restored.has(url)) {
-      let filename;
-      try { filename = decodeURIComponent(match[1]); } catch { filename = match[1]; }
-      const photo = photos.get(filename) || photos.get(match[1]);
+      const originalName = match[1];
+      let filename = originalName;
+      try {
+        filename = decodeURIComponent(originalName);
+      } catch {
+        // Older databases may store a literal percent sign in a filename.
+      }
+      const photo = photos.get(filename) || photos.get(originalName);
       let stored = null;
       if (photo && photo.uncompressedSize <= 16 * mib) {
         let bytes;
@@ -91,11 +101,13 @@ async function readCatalog(filename, models) {
       }
       if (entry?.type !== 'table') throw new StandaloneImportError('La base SQLite ne contient pas un catalogue Standalone compatible.');
       const columns = new Set((await all(`PRAGMA main.table_info("${table}")`)).map(column => column.name));
-      const fields = Object.keys(model.rawAttributes).filter(field => columns.has(field));
       const attributes = model.rawAttributes;
-      if (Object.keys(attributes).some(field => attributes[field].allowNull === false && !columns.has(field))) {
+      const missingRequired = Object.entries(attributes).some(([field, attribute]) =>
+        (attribute.primaryKey || attribute.allowNull === false) && !columns.has(field));
+      if (missingRequired) {
         throw new StandaloneImportError('Des colonnes requises manquent dans la base SQLite.');
       }
+      const fields = Object.keys(attributes).filter(field => columns.has(field));
       rows.push(await all(`SELECT ${fields.map(field => `"${field}"`).join(', ')} FROM main."${table}"`));
     }
     for (const row of rows[3]) {

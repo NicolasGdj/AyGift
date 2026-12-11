@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import speakeasy from 'speakeasy';
 import { openDatabase } from '../dao/db.js';
 import { resolveSuperAdminOtpSecret } from '../otpSecretFile.js';
@@ -81,24 +82,40 @@ test('both deployment modes ask search engines to skip all catalogs and assets',
 
 test('browser sessions are private and scoped to the current catalog and role', { timeout: 20000 }, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'aygift-browser-auth-'));
-  const request = await startServer(t, {
-    APP_MODE: 'sas', SAS_DATA_DIR: folder, SAS_JWT_SECRET: '', TRUST_PROXY: '127.0.0.1'
-  });
+  const [request, standalone] = await Promise.all([
+    startServer(t, { APP_MODE: 'sas', SAS_DATA_DIR: folder, SAS_JWT_SECRET: '', TRUST_PROXY: '127.0.0.1' }),
+    startServer(t, { APP_MODE: 'standalone', DATABASE_PATH: '' }, folder)
+  ]);
   t.after(() => rm(folder, { recursive: true, force: true }));
+  const week = 604800;
   const browser = (kind, cookie) => ({ 'X-AyGift-Browser': kind, ...(cookie && { Cookie: cookie }) });
-  const cookie = response => {
+  const cookie = (response, lifetime) => {
     assert.equal(response.data.token, undefined);
     const header = response.headers.get('set-cookie');
     assert.match(header, /HttpOnly/);
     assert.match(header, /SameSite=Strict/);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    return header.split(';')[0];
+    const cookiePair = header.split(';')[0];
+    const { exp, iat } = jwt.decode(cookiePair.split('=')[1]);
+    assert.equal(Number(header.match(/; Max-Age=(\d+)/)?.[1]), exp - iat);
+    if (lifetime !== undefined) assert.equal(exp - iat, lifetime);
+    return cookiePair;
   };
+  const standaloneLogin = await standalone('/api/auth/login', {
+    method: 'POST', body: { password: '000000' }, headers: browser('owner')
+  });
+  assert.equal(standaloneLogin.status, 200);
+  const standaloneHeaders = browser('owner', cookie(standaloneLogin, week));
+  assert.equal((await standalone('/api/auth/verify', { headers: standaloneHeaders })).status, 200);
+  const standaloneLogout = await standalone('/api/auth/logout', { method: 'POST', headers: standaloneHeaders });
+  assert.equal(standaloneLogout.status, 204);
+  assert.match(standaloneLogout.headers.get('set-cookie'), /^aygift-owner=;.*Expires=Thu, 01 Jan 1970/);
+
   const root = await request('/api/sas/login', {
     method: 'POST', body: { code: '000000' }, headers: browser('superadmin')
   });
   assert.equal(root.status, 200);
-  const rootHeaders = browser('superadmin', cookie(root));
+  const rootHeaders = browser('superadmin', cookie(root, 3600));
   for (const slug of ['alice', 'bob']) {
     assert.equal((await request('/api/sas/accounts', { method: 'POST', headers: rootHeaders,
       body: { slug, name: slug, password: initialPassword } })).status, 201);
@@ -110,7 +127,7 @@ test('browser sessions are private and scoped to the current catalog and role', 
   assert.equal(ownerLogin.status, 200);
   assert.match(ownerLogin.headers.get('set-cookie'), /; Secure/);
   assert.match(ownerLogin.headers.get('strict-transport-security'), /max-age=31536000/);
-  const ownerHeaders = browser('owner', cookie(ownerLogin));
+  const ownerHeaders = browser('owner', cookie(ownerLogin, week));
   assert.equal((await request('/alice/api/config/admin', { headers: ownerHeaders })).status, 200);
   assert.equal((await request('/alice/api/config/admin')).status, 401);
   assert.equal((await request('/bob/api/config/admin', { headers: ownerHeaders })).status, 401);
@@ -135,9 +152,16 @@ test('browser sessions are private and scoped to the current catalog and role', 
   assert.equal(imported.data.errors.length, 1);
   assert.deepEqual((await request('/alice/api/categories')).data.map(category => category.name), ['Valid category']);
 
-  const logout = await request('/alice/api/auth/logout', { method: 'POST', headers: ownerHeaders });
+  const updated = await request('/alice/api/auth/credentials', {
+    method: 'PUT', headers: ownerHeaders, body: { currentPassword: initialPassword, password: 'updated-catalog-password' }
+  });
+  assert.equal(updated.status, 200);
+  const updatedHeaders = browser('owner', cookie(updated, week));
+  assert.equal((await request('/alice/api/auth/verify', { headers: updatedHeaders })).status, 200);
+  assert.equal((await request('/alice/api/auth/verify', { headers: ownerHeaders })).status, 401);
+  const logout = await request('/alice/api/auth/logout', { method: 'POST', headers: updatedHeaders });
   assert.equal(logout.status, 204);
-  assert.match(logout.headers.get('set-cookie'), /^aygift-owner-[\da-f-]+=;/);
+  assert.match(logout.headers.get('set-cookie'), /^aygift-owner-[\da-f-]+=;.*Expires=Thu, 01 Jan 1970/);
   const catalog = await request('/alice');
   assert.match(catalog.headers.get('content-security-policy'), /script-src 'self';/);
   assert.equal((await request('/composants/welcome.html')).status, 404);
@@ -172,7 +196,10 @@ test('Agent proposals require approval and each request starts a new conversatio
           type: 'function_call', name: 'propose_actions', call_id: 'call_draft',
           arguments: JSON.stringify({ actions: [
             { type: 'create_category', name: 'Livres', description: null, ref: 'new:books' },
-            { type: 'create_item', name: 'Roman', category: 'new:books', description: 'Un livre sur le café', price: 12, image: null, link: 'https://example.com/roman', owned: false }
+            { type: 'create_item', name: 'Roman', category: 'new:books', description: 'Un livre sur le café', price: 12, image: null, link: 'https://example.com/roman', owned: false },
+            ...(message === 'Prépare un cadeau différent' ? [
+              { type: 'create_item', name: 'Carnet', category: 'new:books', description: null, price: 8, image: 'https://example.com/carnet.png', link: null, owned: false }
+            ] : [])
           ] })
         }]});
       }
@@ -245,8 +272,15 @@ test('Agent proposals require approval and each request starts a new conversatio
   assert.equal((await request(endpoint, { token: otherToken })).status, 404);
   assert.equal((await turn('Prépare un cadeau différent')).status, 202);
   const secondProposal = await read();
+  assert.equal(secondProposal.previews[2].after.name, 'Carnet');
+  const partial = await request(endpoint + '/draft', { method: 'PATCH', token, body: {
+    revision: secondProposal.revision, actions: secondProposal.actions.filter((_, index) => index !== 2)
+  } });
+  assert.equal(partial.status, 200);
+  assert.deepEqual(partial.data.actions, secondProposal.actions.slice(0, 2));
+  assert.deepEqual((await request('/api/items')).data, []);
   const edited = await request(endpoint + '/draft', { method: 'PATCH', token, body: {
-    revision: secondProposal.revision, actions: [secondProposal.actions[0], { ...secondProposal.actions[1], price: 15 }]
+    revision: partial.data.revision, actions: [partial.data.actions[0], { ...partial.data.actions[1], price: 15 }]
   } });
   assert.equal(edited.status, 200);
   const approve = revision => request(endpoint + '/approve', { method: 'POST', token, body: { revision } });
@@ -255,7 +289,7 @@ test('Agent proposals require approval and each request starts a new conversatio
   assert.equal(approved.status, 200);
   assert.equal(approved.data.message, '');
   assert.equal(approved.data.reply, null);
-  assert.equal((await request('/api/items')).data[0].price, 15);
+  assert.deepEqual((await request('/api/items')).data.map(({ name, price }) => ({ name, price })), [{ name: 'Roman', price: 15 }]);
   assert.equal((await approve(edited.data.revision)).status, 409);
   await new Promise(resolve => setTimeout(resolve, 2000));
   assert.equal((await turn('Et maintenant')).status, 202);

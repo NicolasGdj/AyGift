@@ -9,6 +9,7 @@
 
 - The root page lists public catalogs grouped by account category. A group can have an optional public title. Each catalog has its own URL.
 - The SuperAdmin signs in at **/admin** with an OTP. They can create accounts, organize account categories, open delegated admin sessions, and reset a password using a fresh OTP.
+- The SuperAdmin can create a new account from a ZIP containing a Standalone catalog. [Standalone catalog import](standalone-import.md)
 - A catalog owner can use a password, an OTP, or both, depending on their account. Admin passwords must contain 8–256 characters when created, changed, or reset.
 - In **Security**, the owner verifies their current credential before changing the password or generating an OTP QR code. An update revokes their other sessions. A delegated session offers a return to the owner's sign-in screen. A SuperAdmin password reset preserves the account’s OTP.
 - SAS authenticator codes are single-use and sign-in attempts are rate-limited. Local credentials are documented separately. [Local demo](local-demo.md)
@@ -17,6 +18,7 @@
 
 ## Compatibility and persistence
 
+- In both modes, a catalog owner's browser stays signed in for seven days after sign-in. Signing out clears that browser's session immediately.
 - At startup, AyGift reads the optional repository-root `.env` file. Existing process environment variables take precedence. The file is excluded from Git.
 - Upgrades preserve saved items, categories, reservations, images, credentials, and settings. New options use defaults compatible with previous behavior.
 - Legacy sizes and palettes appear as profile blocks. Historical categories on the Gifts to avoid page retain their descriptions and examples.
@@ -28,3 +30,4 @@
 
 - Open an existing Standalone database and verify its items, images, reservations, and historical settings.
 - Verify sign-in, credential updates, seven- and eight-character passwords, and isolation between two SAS catalogs.
+- In Standalone and SAS, sign in as the catalog owner, reopen the browser, and verify that the admin view resumes. Sign out and reopen the catalog to check that it returns to the welcome screen.

@@ -6,7 +6,7 @@
 - The main form emphasizes the name, category, price, and product link. Photo, description, and status fields are grouped.
 - A button beside the category picker creates a category inside the item form. The new category is selected automatically and the item’s current input is retained.
 - **Add and continue** retains the category and ownership status for the next item. Editing an existing item starts with its current values.
-- Each row opens the item details or goes directly to editing. Secondary actions include duplication, renewing interest, changing ownership status, managing reservations, and deletion. Permanent deletions require confirmation.
+- Each row opens the item details or goes directly to editing. An ellipsis button beside Edit opens quick actions in both the gift ideas and owned items lists. The actions include duplication, renewing interest or reactivating an owned item, marking a gift as owned, clearing reservations, and deletion, as applicable. Clearing reservations and permanent deletions require confirmation.
 - The catalog menu opens the JSON import. [JSON import](json-import.md)
 
 ## Categories
@@ -18,4 +18,5 @@
 ## Acceptance checks
 
 - Create a category from a partially completed item form, save the item, and verify its relationship to the new category.
+- On a phone, open the quick actions for a gift idea and an owned item directly from their rows. Duplicate a gift idea, mark it as owned, and reactivate it from the owned list. Check the confirmation for clearing reservations and deleting an item. On a keyboard, open the menu and press Escape to return focus to the ellipsis.
 - Reorder categories on a phone and verify the guest order after saving. Test duplication, marking as owned, and reactivation from the item details.

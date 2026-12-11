@@ -25,6 +25,7 @@
         </button>
         <span v-if="item.owned" class="status-label">Déjà acheté</span>
         <button type="button" class="btn back-btn icon-button" :aria-label="'Modifier ' + item.name" title="Modifier" @click="editItem(item)"><ui-icon name="edit"></ui-icon></button>
+        <item-actions :item="item" include-reactivation :reactivating="!!pendingReactivations[item.id]" v-on="itemActionHandlers"></item-actions>
       </div>
     </div>
     <p v-else-if="!pages.articles.error" class="empty-state">{{ pages.articles.pending ? 'Chargement…' : 'Aucun article trouvé.' }}</p>

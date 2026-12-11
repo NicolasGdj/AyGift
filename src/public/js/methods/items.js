@@ -160,7 +160,7 @@ export const itemMethods = {
     }
   },
   async saveItem(event) {
-    if (this.itemSaving || this.imageLoading) return;
+    if (this.itemSaving || this.imageEditor) return;
     const continueAdding = event.submitter?.value === 'continue';
     this.itemSaving = true;
     this.itemSaveError = '';
@@ -207,9 +207,9 @@ export const itemMethods = {
     this.agentArticle = null;
     this.itemSaveError = '';
     this.itemSavedNotice = '';
+    this.imageEditor = null;
     this.resetImage();
     this.itemForm = { name: '', description: '', image: '', category_id: categoryId, price: '', link: '', owned };
-    if (this.$refs.imagePicker) this.$refs.imagePicker.value = '';
   },
   closeItemForm() {
     if (this.itemSaving) return;

@@ -2,7 +2,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
 import { Op, UniqueConstraintError } from 'sequelize';
-import { authenticateToken, SAS_JWT_SECRET, SAS_LOCAL_SETUP, signTenantToken } from '../middleware/auth.js';
+import { authenticateToken, ownerSessionLifetime, SAS_JWT_SECRET, SAS_LOCAL_SETUP, signTenantToken } from '../middleware/auth.js';
 import { consumeOtp, createLoginLimiter, hashPassword, matchOtpStep, newOtp, tenantCredentialStatus, verifyPassword } from '../sasCredentials.js';
 import { isDirectLocalRequest } from '../middleware/localRequest.js';
 import { expireAgentSession, expireCatalogAgentSessions } from './agent.js';
@@ -266,7 +266,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDi
       }
       if (!owner && !delegated) return res.status(401).json({ error: 'Identifiants invalides.' });
       const credentials = owner ? tenantCredentialStatus(tenant) : undefined;
-      const expiresIn = owner ? 86400 : 3600;
+      const expiresIn = owner ? ownerSessionLifetime : 3600;
       sendSession(req, res, signTenantToken(tenant, { owner, expiresIn }), owner ? 'owner' : 'delegated',
         expiresIn, { success: true, credentials, delegated: !owner });
     } catch (error) {
@@ -313,7 +313,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDi
       expireCatalogAgentSessions(id);
 
       const account = { ...tenant.get(), ...credentials };
-      sendSession(req, res, signTenantToken(account, { owner: true }), 'owner', 86400, {
+      sendSession(req, res, signTenantToken(account, { owner: true, expiresIn: ownerSessionLifetime }), 'owner', ownerSessionLifetime, {
         credentials: tenantCredentialStatus(account),
         qrCode
       });
