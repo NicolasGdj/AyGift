@@ -1,31 +1,31 @@
-# JSON import
+# JSON import and export
 
-Open **Import JSON** from the menu in **Catalog → Items**. It accepts a single object or an array of objects.
+- **Catalog → Items** and **Already owned** offer **Importer en JSON**, **Exporter en JSON**, and **Modèle de données (Markdown)** in the catalog menu.
+- Import accepts a pasted JSON object or array and can open a JSON file in the same field. Omit `id` to create an item. Specify an existing `id` to update that item in the current catalog. An unknown ID produces an entry error. Omitted update fields retain their current values.
+- Export opens a dialog with buttons to download the selection as `aygift-articles.json` or copy the same JSON. If clipboard access is unavailable, the dialog reveals and selects the JSON for manual copying. Each entry includes `id`, `name`, `categoryName`, `categoryDescription`, `description`, `price`, `link`, `image`, `owned`, and `last_interest_date`. Reservation identities, status, counts, and other private metadata are excluded.
+- `categoryName` is authoritative when present. The import reuses a matching category name or creates it and uses `categoryDescription` if provided. Category descriptions on existing categories stay unchanged. `category_name`, `category_id`, and `category_description` are accepted for older imports.
+- The model opens separately from import. It shows a read-only Markdown source field, a rendered view, and a copy action. If clipboard access is unavailable, the copy action selects the source text.
+- Each entry commits independently, together with any category created for it. The result reports created items, updated items, and errors by entry.
 
 ## Item fields
 
 | Field | Value |
 |---|---|
-| `name` | Required item name |
-| `category_id` | Numeric ID of an existing category |
-| `category_name` | Category name as an alternative to its ID. Creates the category if needed |
-| `category_description` | Description used when creating the category |
-| `description` | Item description |
-| `price` | Numeric price in euros, or `null` if unknown |
-| `link` | HTTP or HTTPS product URL |
-| `image` | HTTP or HTTPS image URL, or `null` |
-| `owned` | Boolean. `true` for an owned item. Defaults to `false` |
-| `last_interest_date` | ISO 8601 date when interest was renewed |
+| `id` | Existing item ID for an update. Omit to create |
+| `name` | Required when creating an item |
+| `categoryName` | Preferred category reference. Required on creation unless a legacy reference is provided |
+| `categoryDescription` | Description for a newly created category |
+| `description` | Item description or `null` |
+| `price` | Numeric price in euros or `null` |
+| `link` | HTTP or HTTPS product URL or `null` |
+| `image` | HTTP or HTTPS image URL, a local upload reference already used by the same catalog, or `null` |
+| `owned` | Boolean. Defaults to `false` for new items |
+| `last_interest_date` | ISO 8601 date when interest was renewed, or `null` |
 
-Each item needs a name and a category reference, by ID or by name.
-
-## Help and results
-
-- **Item structure** lists all supported fields and provides a valid JSON template.
-- **Copy template** copies the JSON. If the clipboard is unavailable, the text is selected for manual copying. **Insert into field** fills an empty field directly.
-- Opening help or copying the template preserves text already entered. Invalid JSON produces a clear error.
-- A partially successful import keeps the valid entries and reports errors by entry. A category created for an entry is saved along with that valid entry. The result shows the number of items created.
+The JSON contains image references. For local photos, reimporting into the same catalog preserves the upload reference.
 
 ## Acceptance checks
 
-- Copy and import the template into an empty catalog and a catalog with existing categories. Try an invalid document and an array containing both valid and invalid entries.
+- On a narrow phone, open the export dialog for a selection with a local photo and an existing reservation. Copy and download the selection. Verify that both formats match and exclude reservation data. Change the price and category name, then reimport the file and verify that the same ID is updated.
+- Import a mix of existing IDs, unknown IDs, creations, and invalid entries. Verify independent commits, category creation, `categoryName` precedence, and unchanged omitted fields. Import a legacy entry using `category_id` or `category_name`.
+- Open the data model from the catalog menu, switch between source and preview, and verify copying in both views.

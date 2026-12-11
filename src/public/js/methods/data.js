@@ -78,6 +78,7 @@ export const dataMethods = {
   resetCatalog() {
     clearTimeout(this.catalogTimer);
     this.catalogVersion++;
+    this.selectedArticleIds.clear();
     this.pages = { articles: emptyPage(), wishlist: emptyPage(), owned: emptyPage() };
     for (const key of this.guestShelfKeys) this.pages[key] = emptyPage();
   },
@@ -116,7 +117,7 @@ export const dataMethods = {
     if (this.priceSort) params.set('priceSort', this.priceSort);
     return params;
   },
-  async loadPage(key) {
+  async loadPage(key, size = pageSize) {
     const page = this.pages[key];
     if (page.pending) return;
     const version = this.catalogVersion;
@@ -126,7 +127,7 @@ export const dataMethods = {
     const params = this.catalogParams(categoryId);
     if (!this.publicView && ['articles', 'owned'].includes(this.adminView)) params.set('sort', 'added');
     params.set('offset', page.items.length);
-    params.set('limit', pageSize + 1);
+    params.set('limit', size + 1);
     if (this.publicView || !this.profilePicker) {
       params.set('owned', String(key === 'owned' || (!this.publicView && this.adminView === 'owned')));
     }
@@ -135,8 +136,8 @@ export const dataMethods = {
       if (!response.ok) throw new Error('Catalogue indisponible');
       const items = await response.json();
       if (version !== this.catalogVersion) return;
-      page.items.push(...items.slice(0, pageSize));
-      page.hasMore = items.length > pageSize;
+      page.items.push(...items.slice(0, size));
+      page.hasMore = items.length > size;
     } catch {
       if (version === this.catalogVersion) page.error = true;
     } finally {

@@ -16,7 +16,7 @@
 
       <template v-else>
         <div class="sas-account-heading">
-          <h2>Comptes</h2>
+          <h2 ref="accountsHeading" tabindex="-1">Comptes</h2>
           <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="logout">Se déconnecter</button>
         </div>
         <details class="panel appearance-details sas-admin-options">
@@ -63,10 +63,11 @@
                   </div>
                   <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="openCatalog(account)">Gérer la liste</button>
                   <details class="action-menu" @keydown.esc.stop="$event.currentTarget.open = false">
-                    <summary class="btn back-btn icon-button" :aria-label="'Autres actions pour ' + account.name">•••</summary>
+                    <summary class="btn back-btn icon-button" :data-account-actions="account.slug" :aria-label="'Autres actions pour ' + account.name">•••</summary>
                     <div class="action-menu-items">
                       <button type="button" :disabled="busy" @click="$event.currentTarget.closest('details').open = false; selectDescription(account)">Modifier la description</button>
                       <button type="button" :disabled="busy" @click="$event.currentTarget.closest('details').open = false; selectPasswordReset(account)">Réinitialiser le mot de passe</button>
+                      <button type="button" class="menu-danger" :disabled="busy" @click="$event.currentTarget.closest('details').open = false; openAccountDeletion(account)">Supprimer le compte</button>
                     </div>
                   </details>
                 </div>
@@ -83,6 +84,27 @@
             </ul>
           </section>
         </div>
+
+        <dialog v-if="accountToDelete" ref="deleteAccountDialog" class="modal" aria-labelledby="delete-account-title"
+          aria-describedby="delete-account-warning" @cancel.prevent="!busy && closeAccountDeletion()">
+          <form class="modal-form" @submit.prevent="deleteConfirmed ? removeAccount() : confirmAccountDeletion()">
+            <h2 id="delete-account-title">Supprimer le compte « {{ accountToDelete.name }} »</h2>
+            <p id="delete-account-warning">Le catalogue <strong>/{{ accountToDelete.slug }}</strong>, ses articles, photos, réservations et réglages seront supprimés définitivement.</p>
+            <label v-if="deleteConfirmed" class="input-group" for="delete-account-name">
+              Saisissez le nom exact du compte pour confirmer.
+              <input id="delete-account-name" ref="deleteAccountName" v-model="deleteName" maxlength="80"
+                autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="busy" required>
+            </label>
+            <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+            <div class="modal-buttons">
+              <button type="button" class="btn back-btn" :disabled="busy" autofocus @click="closeAccountDeletion">Annuler</button>
+              <button v-if="!deleteConfirmed" type="submit" class="btn btn-primary">Continuer la suppression</button>
+              <button v-else type="submit" class="btn btn-primary" :disabled="busy || !canDeleteAccount">
+                {{ busy ? 'Suppression…' : 'Supprimer définitivement' }}
+              </button>
+            </div>
+          </form>
+        </dialog>
 
         <form v-if="resetAccount" :key="resetAccount.slug" class="welcome-copy sas-account-form" method="post" @submit.prevent="resetPassword">
           <h2>Réinitialiser le mot de passe de {{ resetAccount.name }}</h2>
@@ -206,6 +228,6 @@
           </div>
         </section>
       </template>
-      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+      <p v-if="error && !accountToDelete" class="error-text" role="alert">{{ error }}</p>
     </section>
   </main>

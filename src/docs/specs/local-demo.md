@@ -9,6 +9,7 @@
 ## Demo content
 
 - The first startup supplies Nicolas’s catalog with desired and owned items, several categories, local photos, a Top 3, and recent wishes.
+- SAS seeds its demo catalog once. If the SuperAdmin deletes it, restart keeps the demo address available for reuse.
 - Roulette, the profile, and the Gifts to avoid page are visible. The demo includes reservations and examples of content blocks.
 - Guests can enter **Camille Martin** to find an existing reservation. Edits to the demo persist across restarts.
 

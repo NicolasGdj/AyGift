@@ -34,7 +34,8 @@ export const settingsMethods = {
   async saveSettings() {
     if (this.savingSettings || !this.adminSettingsReady) return;
     this.savingSettings = true;
-    const submitted = JSON.stringify(this.draft);
+    const submittedDraft = this.draft;
+    const submitted = JSON.stringify(submittedDraft);
     try {
       const response = await apiFetch('/api/config', {
         method: 'PUT',
@@ -43,11 +44,12 @@ export const settingsMethods = {
       });
       if (!response.ok) throw new Error('Réglages invalides ou session expirée');
       const { settings } = await response.json();
-      const newerDraft = JSON.stringify(this.draft) !== submitted ? this.draft : null;
+      const baseline = this.draft === submittedDraft ? JSON.parse(submitted) : this.settings;
+      const pending = Object.entries(this.draft).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(baseline[field]));
       const sectionField = { profile: 'profileCategories', avoid: 'avoidGroups' }[this.adminView];
       const sectionIndex = sectionField ? this.draft[sectionField].indexOf(this.activePageSection) : -1;
       this.applySettings(this.isAdmin ? settings : publicSiteSettings(settings));
-      if (newerDraft && this.isAdmin) this.draft = newerDraft;
+      if (this.isAdmin) Object.assign(this.draft, Object.fromEntries(pending));
       this.activePageSection = sectionIndex >= 0 ? this.draft[sectionField][sectionIndex] : null;
       this.showNotification(this.adminGroup === 'pages' ? 'Modifications publiées.' : 'Réglages enregistrés.');
       if (this.publicView) await this.loadGuestHighlights();
@@ -56,6 +58,10 @@ export const settingsMethods = {
     } finally {
       this.savingSettings = false;
     }
+  },
+  discardSettingsChanges() {
+    this.draft = JSON.parse(JSON.stringify(this.settings));
+    this.activePageSection = null;
   },
   selectPalette(palette) { this.draft.colors = { ...palette.colors }; },
   resetAppearance() {
@@ -89,9 +95,10 @@ export const settingsMethods = {
       this.showNotification('Impossible de charger les articles sélectionnés.', 'error');
     }
   },
-  changeAdminView(view) {
+  changeAdminView(view, { keepDraft = false } = {}) {
     if (view === 'agent' && !this.agentEnabled) return;
     if (this.adminView === view) return;
+    if (!keepDraft && this.settingsDirty) this.discardSettingsChanges();
     this.resetRoulette();
     this.adminView = view;
     this.profilePicker = null;

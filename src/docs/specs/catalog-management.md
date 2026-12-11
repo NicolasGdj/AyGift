@@ -7,7 +7,7 @@
 - A button beside the category picker creates a category inside the item form. The new category is selected automatically and the item’s current input is retained.
 - **Add and continue** retains the category and ownership status for the next item. Editing an existing item starts with its current values.
 - Each row opens the item details or goes directly to editing. An ellipsis button beside Edit opens quick actions in both the gift ideas and owned items lists. The actions include duplication, renewing interest or reactivating an owned item, marking a gift as owned, clearing reservations, and deletion, as applicable. Clearing reservations and permanent deletions require confirmation.
-- The catalog menu opens the JSON import. [JSON import](json-import.md)
+- The catalog menu contains JSON import, JSON export for the selection, and a copyable Markdown data model. Item lists support selection and bulk actions. [JSON import and export](json-import.md) · [Bulk article actions](bulk-articles.md)
 
 ## Categories
 

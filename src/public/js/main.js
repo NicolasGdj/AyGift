@@ -10,7 +10,7 @@ import { authMethods } from './methods/auth.js';
 import { dataMethods, emptyPage } from './methods/data.js';
 import { formatPrice, itemMethods } from './methods/items.js';
 import { uiMethods } from './methods/ui.js';
-import { bulkExample, bulkMethods } from './methods/bulk.js';
+import { bulkMethods, itemDataModel } from './methods/bulk.js';
 import { settingsMethods } from './methods/settings.js';
 import { adminTabLabels, defaultSettings, guestPageVisibility, guestTabLabels, maxFeaturedIds, maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows, maxRouletteButtonLength, maxTabIntroLength, maxTabTitleLength, orderedCategories, rouletteSpeeds, rouletteStyles } from './settings.js';
 import { colorLabels, hasLowContrast, palettes, styleOptions } from './themes.js';
@@ -147,8 +147,21 @@ createApp({
       notifications: [],
       showBulkImport: false,
       bulkJson: '',
-      bulkCopyStatus: '',
-      bulkImportResult: null
+      bulkImportResult: null,
+      bulkImportPending: false,
+      bulkImportError: '',
+      bulkExport: null,
+      selectedArticleIds: new Set(),
+      allArticlesLoading: false,
+      bulkActionPending: false,
+      bulkEditError: '',
+      showBulkEdit: false,
+      bulkCategory: null,
+      showDataModel: false,
+      itemDataModel,
+      dataModelPreview: false,
+      dataModelHtml: '',
+      dataModelCopyStatus: ''
     };
   },
   computed: {
@@ -158,7 +171,6 @@ createApp({
       if (this.rouletteSpinning) return 'Tirage en cours…';
       return this.rouletteConfig.buttonLabel || (this.rouletteResult ? 'Relancer la roulette' : 'Lancer la roulette');
     },
-    bulkExampleJson() { return bulkExample(this.categoryList[0]?.id); },
     itemActionHandlers() {
       return {
         duplicate: item => this.editItem(item, true),

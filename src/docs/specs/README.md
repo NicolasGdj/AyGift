@@ -23,7 +23,8 @@ These documents define AyGift’s expected behavior and serve as the reference f
 | [Live reservation updates](live-reservations.md) | Guest-only notifications and catalog isolation |
 | [Catalog management](catalog-management.md) | Item creation, editing, reordering, and ownership status |
 | [Photos](photos.md) | Image upload, cropping, and mystery item illustration |
-| [JSON import](json-import.md) | Copyable template, supported fields, and import results |
+| [JSON import and export](json-import.md) | Copyable Markdown model, selected exports, and create or update imports |
+| [Bulk article actions](bulk-articles.md) | Showing all results, selecting articles, moving, and deleting |
 | [Profile](profile.md) | Templates, sections, and profile blocks |
 | [Gifts to avoid](gifts-to-avoid.md) | Examples, visibility, and blocks |
 | [Roulette](roulette.md) | Gift draws, dedicated settings, and preview before publication |
@@ -31,6 +32,7 @@ These documents define AyGift’s expected behavior and serve as the reference f
 | [Modes, access, and data](modes-and-access.md) | Standalone, SAS, credentials, and compatibility |
 | [SAS catalog directory](sas-directory.md) | Public title, descriptions, grouping, and display order |
 | [Standalone catalog import](standalone-import.md) | Importing a Standalone backup as a new SAS account |
+| [SAS account deletion](sas-account-deletion.md) | Two-step confirmation, catalog removal, and reuse of a catalog URL |
 | [Production architecture and security](production-and-security.md) | Application structure, session isolation, safe browser responses, and deployment checks |
 | [Search engine exclusion](search-engine-exclusion.md) | Site-wide crawling and indexing directives |
 | [Local demo](local-demo.md) | Development startup, demo content, access, and persistence |

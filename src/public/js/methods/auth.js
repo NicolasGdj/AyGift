@@ -205,6 +205,9 @@ export const authMethods = {
     this.closeItemForm();
     this.closeCategoryForm();
     this.closeBulkImport();
+    this.bulkExport = null;
+    this.showBulkEdit = false;
+    this.showDataModel = false;
     this.applySettings(publicSiteSettings(this.settings));
     this.resetCatalog();
     this.featuredRequest++;

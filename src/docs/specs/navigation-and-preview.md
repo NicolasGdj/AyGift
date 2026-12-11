@@ -22,6 +22,7 @@
 
 - **Preview** opens the current page with draft copy, content, theme, and options. Admins can preview a disabled Profile, Gifts to avoid, or Roulette page from its editor.
 - The **Draft preview** banner identifies this view. **Back to editing** restores the original editor and the section being edited.
+- **Annuler** in the save bar and ordinary admin navigation discard unsaved settings. Opening **Preview** and using **Back to editing** preserve the draft. Leaving preview through an admin tab discards it.
 - **Publish** applies content changes. **Save settings** applies shared settings. Visitors see the saved version, and public actions remain protected by the appropriate session.
 - The welcome editor and appearance settings have their own live previews. Roulette settings also provide a practice draw.
 
@@ -32,3 +33,4 @@
 - With Agent enabled, open it from the admin menu on a narrow phone without scrolling the menu sideways.
 - On a narrow phone, verify that a SAS owner can reach the credential form from **Security**, a delegated administrator can reach owner sign-in, and Standalone omits the Security entry.
 - Change the title of a hidden page and verify it in the admin preview. Open the site in another session to check the published version. Return to the editor and explicitly publish the change.
+- While an explicit save is pending, make another edit and switch admin tabs. Verify that the submitted settings are saved and the abandoned edit does not reappear after the response.

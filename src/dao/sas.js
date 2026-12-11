@@ -1,5 +1,5 @@
 import { DataTypes, Transaction } from 'sequelize';
-import { mkdir } from 'node:fs/promises';
+import { lstat, mkdir, realpath, rm, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { openDatabase } from './db.js';
 import { openCatalog } from './index.js';
@@ -7,6 +7,7 @@ import { openCatalog } from './index.js';
 export const defaultDirectoryTitle = 'Catalogues';
 export const accountCategoryOrder = [['position', 'ASC NULLS LAST'], ['nameKey', 'ASC'], ['id', 'ASC']];
 export const directoryAccountOrder = [['position', 'ASC NULLS LAST'], ['name', 'ASC'], ['slug', 'ASC']];
+const catalogId = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
 export async function openSas(directory) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -14,6 +15,7 @@ export async function openSas(directory) {
   const description = { type: DataTypes.TEXT, allowNull: false, defaultValue: '' };
   const position = { type: DataTypes.INTEGER, allowNull: true };
   const divider = { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true };
+  const demoInitialized = { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false };
   const AccountCategory = database.define('AccountCategory', {
     name: { type: DataTypes.STRING(60), allowNull: false },
     nameKey: { type: DataTypes.STRING, allowNull: false, unique: true },
@@ -40,15 +42,20 @@ export async function openSas(directory) {
   }, { tableName: 'super_admin', timestamps: false });
   const DirectorySettings = database.define('DirectorySettings', {
     id: { type: DataTypes.INTEGER, primaryKey: true },
-    title: { type: DataTypes.STRING(80), allowNull: false, defaultValue: defaultDirectoryTitle }
+    title: { type: DataTypes.STRING(80), allowNull: false, defaultValue: defaultDirectoryTitle },
+    demoInitialized
   }, { tableName: 'directory_settings', timestamps: false });
+  const DeletedCatalog = database.define('DeletedCatalog', {
+    id: { type: DataTypes.UUID, primaryKey: true }
+  }, { tableName: 'deleted_catalogs', timestamps: false });
   Account.belongsTo(AccountCategory, { as: 'category', foreignKey: 'categoryId' });
   await database.sync();
   await database.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
     const schema = database.getQueryInterface();
     const additions = {
       accounts: { categoryId: categoryColumn, description, position },
-      account_categories: { description, position, divider }
+      account_categories: { description, position, divider },
+      directory_settings: { demoInitialized }
     };
     for (const [table, fields] of Object.entries(additions)) {
       const columns = await schema.describeTable(table, { transaction });
@@ -60,6 +67,8 @@ export async function openSas(directory) {
   await SuperAdmin.findOrCreate({ where: { id: 1 } });
 
   const catalogs = new Map();
+  const deleting = new Set();
+  const activeRequests = new Map();
   const tenantDirectory = tenant => path.join(directory, 'catalogs', tenant.id);
   const imagesFor = tenant => ({
     directory: path.join(tenantDirectory(tenant), 'uploads'),
@@ -69,8 +78,12 @@ export async function openSas(directory) {
   function catalogFor(tenant) {
     if (!catalogs.has(tenant.id)) {
       const folder = tenantDirectory(tenant);
-      const opening = mkdir(folder, { recursive: true, mode: 0o700 })
-        .then(() => openCatalog(path.join(folder, 'catalog.sqlite')))
+      const opening = Account.count({ where: { id: tenant.id } })
+        .then(async exists => {
+          if (!exists) throw Object.assign(new Error('Catalog unavailable'), { status: 404 });
+          await mkdir(folder, { recursive: true, mode: 0o700 });
+          return openCatalog(path.join(folder, 'catalog.sqlite'));
+        })
         .then(models => ({ ...models, images: imagesFor(tenant) }))
         .catch(error => {
           catalogs.delete(tenant.id);
@@ -79,6 +92,76 @@ export async function openSas(directory) {
       catalogs.set(tenant.id, opening);
     }
     return catalogs.get(tenant.id);
+  }
+
+  function trackCatalogRequest(id, response) {
+    if (deleting.has(id) || response.destroyed) return false;
+    if (!activeRequests.has(id)) activeRequests.set(id, { count: 0, ...Promise.withResolvers() });
+    const active = activeRequests.get(id);
+    active.count++;
+    function release() {
+      response.off('finish', release);
+      response.off('close', release);
+      if (--active.count === 0) {
+        activeRequests.delete(id);
+        active.resolve();
+      }
+    }
+    response.once('finish', release);
+    response.once('close', release);
+    return true;
+  }
+
+  async function deleteAccount({ id, name }) {
+    if (!catalogId.test(id)) throw new Error('Invalid catalog directory name');
+    if (deleting.has(id)) return false;
+    deleting.add(id);
+    let removed = false;
+    try {
+      removed = await database.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+        if (!await Account.destroy({ where: { id, name }, transaction })) return false;
+        await DeletedCatalog.create({ id }, { transaction });
+        return true;
+      });
+      return removed;
+    } finally {
+      if (!removed) deleting.delete(id);
+    }
+  }
+
+  async function removeCatalogFiles(id) {
+    if (!catalogId.test(id)) throw new Error('Invalid catalog directory name');
+    const parent = path.join(await realpath(directory), 'catalogs');
+    const folder = path.join(parent, id);
+    try {
+      if (path.relative(parent, await realpath(parent))) throw new Error('Invalid catalog directory');
+      const entry = await lstat(folder);
+      if (entry.isSymbolicLink()) {
+        await unlink(folder);
+      } else {
+        if (path.relative(folder, await realpath(folder))) throw new Error('Invalid catalog directory');
+        await rm(folder, { recursive: true, force: true, maxRetries: 3 });
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+
+  async function purgeDeletedCatalog(id) {
+    try {
+      await activeRequests.get(id)?.promise;
+      const catalog = await catalogs.get(id)?.catch(() => null);
+      if (catalog) await catalog.sequelize.close();
+      catalogs.delete(id);
+      await removeCatalogFiles(id);
+      await DeletedCatalog.destroy({ where: { id } });
+      return true;
+    } catch (error) {
+      console.error('Unable to remove deleted SAS catalog files:', error.code || error.name);
+      return false;
+    } finally {
+      deleting.delete(id);
+    }
   }
 
   async function moveEntry(Model, identifier, order, direction) {
@@ -98,8 +181,11 @@ export async function openSas(directory) {
     });
   }
 
+  for (const { id } of await DeletedCatalog.findAll()) await purgeDeletedCatalog(id);
+
   return {
     Account, AccountCategory, SuperAdmin, DirectorySettings, catalogFor, imagesFor, tenantDirectory,
+    trackCatalogRequest, deleteAccount, purgeDeletedCatalog,
     moveCategory: (id, direction) => moveEntry(AccountCategory, { id }, accountCategoryOrder, direction),
     moveAccount: (slug, direction) => moveEntry(Account, { slug }, directoryAccountOrder, direction)
   };

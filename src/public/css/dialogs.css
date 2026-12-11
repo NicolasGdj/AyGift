@@ -71,17 +71,15 @@
 .crop-tools input[type="range"] { width: 100%; accent-color: var(--accent); }
 .editor-footer { position: sticky; bottom: -1.6rem; padding-block: .7rem; background: var(--surface); border-top: 1px solid var(--line); }
 .bulk-modal textarea { min-height: 13rem; font-family: monospace; }
-.bulk-guide pre {
-  max-height: 12rem;
-  margin: .65rem 0;
+.bulk-model-preview { display: grid; min-width: 0; gap: .75rem; overflow-wrap: anywhere; }
+.bulk-model-preview table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.bulk-model-preview :is(th, td) { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.bulk-model-preview th:first-child { width: 38%; }
+.bulk-model-preview pre {
   padding: .65rem;
   overflow: auto;
   background: var(--tint);
   border-radius: .5rem;
   font-size: .82rem;
 }
-.bulk-fields { display: grid; gap: .15rem .75rem; margin-block: .6rem; font-size: .86rem; }
-.bulk-fields dt { font-weight: 650; overflow-wrap: anywhere; }
-.bulk-fields dd { margin: 0 0 .45rem; color: var(--muted); }
-.bulk-guide > p { margin-top: .55rem; }
 .bulk-results ul { margin-block: .5rem 0; }

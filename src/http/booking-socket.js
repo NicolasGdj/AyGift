@@ -31,3 +31,7 @@ export function attachBookingSocket(io, lookupTenant) {
 export function notifyBookingChange(tenant, itemId) {
   bookings?.to(room(tenant)).emit('booking:changed', itemId);
 }
+
+export function disconnectBookingCatalog(tenant) {
+  bookings?.in(room(tenant)).disconnectSockets();
+}

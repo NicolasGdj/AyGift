@@ -11,11 +11,14 @@
     <h1 ref="adminHeading" tabindex="-1">{{ adminViews[adminView] }}</h1>
     <div v-if="adminView === 'articles' || adminView === 'owned'" class="actions">
       <button type="button" class="btn btn-primary" @click="addNewItem"><ui-icon name="plus"></ui-icon> Nouvel article</button>
-      <details v-if="adminView === 'articles'" class="action-menu" v-menu>
+      <details class="action-menu" v-menu>
         <summary class="btn back-btn icon-button" aria-label="Autres actions du catalogue" title="Autres actions"><ui-icon name="more"></ui-icon></summary>
         <div class="action-menu-items">
           <button type="button" @click="$event.currentTarget.closest('details').open = false; openBulkImport()">Importer en JSON</button>
-          <button type="button" class="menu-danger" @click="$event.currentTarget.closest('details').open = false; resetAllBookings()">Effacer toutes les réservations</button>
+          <button type="button" :disabled="!selectedArticleIds.size || bulkActionPending || allArticlesLoading"
+            @click="$event.currentTarget.closest('details').open = false; exportSelectedArticles()">Exporter en JSON</button>
+          <button type="button" @click="$event.currentTarget.closest('details').open = false; openDataModel()">Modèle de données (Markdown)</button>
+          <button v-if="adminView === 'articles'" type="button" class="menu-danger" @click="$event.currentTarget.closest('details').open = false; resetAllBookings()">Effacer toutes les réservations</button>
         </div>
       </details>
     </div>
@@ -45,9 +48,13 @@
   <!-- admin/items -->
   <div v-if="(settingsDirty || savingSettings) && !['articles', 'owned', 'security', 'agent'].includes(adminView)" class="save-bar">
     <span>{{ adminGroup === 'pages' ? 'Modifications non publiées' : 'À enregistrer' }}</span>
-    <button v-if="adminGroup === 'pages' && adminView !== 'pages'" type="submit" form="page-settings" class="btn btn-primary"
-      :disabled="!adminSettingsReady || !settingsDirty || savingSettings">{{ savingSettings ? 'Publication…' : 'Publier' }}</button>
-    <button v-else type="button" class="btn btn-primary" :disabled="!adminSettingsReady || !settingsDirty || savingSettings"
-      @click="saveSettings">{{ savingSettings ? 'Enregistrement…' : adminView === 'pages' ? 'Publier' : 'Enregistrer les réglages' }}</button>
+    <div class="actions">
+      <button type="button" class="btn back-btn" :disabled="!settingsDirty || savingSettings"
+        @click="discardSettingsChanges(); $refs.adminHeading?.focus({ preventScroll: true })">Annuler</button>
+      <button v-if="adminGroup === 'pages' && adminView !== 'pages'" type="submit" form="page-settings" class="btn btn-primary"
+        :disabled="!adminSettingsReady || !settingsDirty || savingSettings">{{ savingSettings ? 'Publication…' : 'Publier' }}</button>
+      <button v-else type="button" class="btn btn-primary" :disabled="!adminSettingsReady || !settingsDirty || savingSettings"
+        @click="saveSettings">{{ savingSettings ? 'Enregistrement…' : adminView === 'pages' ? 'Publier' : 'Enregistrer les réglages' }}</button>
+    </div>
   </div>
 </main>

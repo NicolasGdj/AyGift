@@ -122,13 +122,13 @@ export const pageMethods = {
   previewDraftPage(view) {
     if (this.isDraftPreview) return;
     this.previewReturn = { view: this.adminView, section: this.activePageSection, scrollTop: window.scrollY };
-    this.changeAdminView('preview');
+    this.changeAdminView('preview', { keepDraft: true });
     this.changeGuestView(view);
   },
   returnFromPreview() {
     if (!this.previewReturn) return;
     const { view, section, scrollTop } = this.previewReturn;
-    this.changeAdminView(view);
+    this.changeAdminView(view, { keepDraft: true });
     this.activePageSection = section;
     this.$nextTick(() => window.scrollTo(0, scrollTop));
   }

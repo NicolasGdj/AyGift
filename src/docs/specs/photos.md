@@ -14,9 +14,10 @@
 
 - A missing or inaccessible photo displays the **Mystery item** SVG, a package with a question mark in the active theme colors.
 - The same fallback appears on cards, item details, carousels, admin thumbnails, and Roulette. Valid photos display as usual.
+- The illustration fills more of the photo area and scales to fit smaller thumbnails and short photo frames.
 
 ## Acceptance checks
 
 - Pinch, drag, rotate, and save a photo on a phone. Reopen the item to verify the saved crop.
 - Start an item on a phone, fill in some fields, open the image dialog, then dismiss the file picker and return without a photo. Verify the form stays open and can save the item with its original input. For an existing item, remove or replace its photo in the image dialog and cancel to verify the previous photo is kept.
-- Test a broken URL and an item without a photo, then switch between two light themes.
+- Test a broken URL and an item without a photo on a narrow phone. Verify that the larger illustration fits cards, item details, and admin thumbnails, then switch between two light themes.

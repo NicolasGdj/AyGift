@@ -12,6 +12,7 @@
 ## Customization
 
 - The first screen shows twelve light themes and a live desktop and mobile preview. Azur is the default for new catalogs.
+- **Annuler** restores the last saved appearance. Switching to another admin tab discards unsaved appearance changes. The guest preview keeps the draft on its dedicated return path.
 - Advanced settings cover accent, background, surface, text, and reservation badge colors. The interface flags low text contrast.
 - Advanced styles cover typography, corners, spacing, page width, heading alignment, guest tabs, the header, cards, photo aspect ratio, and the catalog grid or list.
 - Branding settings cover the monogram, footer, and greeting. Admin navigation labels remain configurable.
@@ -30,4 +31,5 @@ Use the mockups as layout references. Adapt text sizes and proportions to mobile
 
 - In Chrome and WebKit, verify narrow layouts, keyboard use, primary actions, and reduced motion.
 - Check the single-line monogram, centered content, dividers, and heading alignment across several themes.
+- Change the theme or monogram and use **Annuler**. Verify that controls and the preview use saved values. Repeat by switching admin tabs and returning to **Customization**.
 - At 320 px, verify that the welcome screen and catalog header show the site name alone when the monogram is empty. Set a monogram in Customization, verify it in the preview, and save to verify that it appears alongside the site name.

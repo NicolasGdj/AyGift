@@ -10,6 +10,7 @@
 - The root page lists public catalogs grouped by account category. Each catalog has its own URL. The SuperAdmin controls the directory's title, group presentation, and order. [SAS catalog directory](sas-directory.md)
 - The SuperAdmin signs in at **/admin** with an OTP. They can create accounts, organize account categories, open delegated admin sessions, and reset a password using a fresh OTP.
 - The SuperAdmin can create a new account from a ZIP containing a Standalone catalog. [Standalone catalog import](standalone-import.md)
+- The SuperAdmin can permanently delete a catalog account after two confirmations. [SAS account deletion](sas-account-deletion.md)
 - A catalog owner can use a password, an OTP, or both, depending on their account. Admin passwords must contain 8–256 characters when created, changed, or reset.
 - In **Security**, the owner verifies their current credential before changing the password or generating an OTP QR code. An update revokes their other sessions. A delegated session offers a return to the owner's sign-in screen. A SuperAdmin password reset preserves the account’s OTP.
 - SAS authenticator codes are single-use and sign-in attempts are rate-limited. Local credentials are documented separately. [Local demo](local-demo.md)

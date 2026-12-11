@@ -61,7 +61,9 @@ export async function configureSas(app, { demo }) {
   app.use('/:slug', async (req, res, next) => {
     try {
       req.tenant = await routes.lookupAccount(req.params.slug);
-      if (!req.tenant) return req.path === '/' ? sasNotFound(req, res) : res.sendStatus(404);
+      if (!req.tenant || !sas.trackCatalogRequest(req.tenant.id, res)) {
+        return req.path === '/' ? sasNotFound(req, res) : res.sendStatus(404);
+      }
       next();
     } catch (error) {
       next(error);

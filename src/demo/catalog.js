@@ -157,8 +157,10 @@ export async function seedDemoCatalog({ sequelize, Category, Item, ItemBook, Sit
 }
 
 export async function seedSasDemo(sas) {
+  const [settings] = await sas.DirectorySettings.findOrCreate({ where: { id: 1 } });
   let account = await sas.Account.findOne({ where: { slug: 'demo' } });
   if (!account) {
+    if (settings.demoInitialized) return;
     const [category] = await sas.AccountCategory.findOrCreate({
       where: { nameKey: 'demonstration' },
       defaults: { name: 'Démonstration', displayName: 'Démonstration' }
@@ -174,5 +176,8 @@ export async function seedSasDemo(sas) {
       credentialsVersion: credentialsVersion + 1
     }, { where: { id, passwordHash, credentialsVersion } });
   }
-  await seedDemoCatalog(await sas.catalogFor(account));
+  if (!settings.demoInitialized) {
+    await seedDemoCatalog(await sas.catalogFor(account));
+    await settings.update({ demoInitialized: true });
+  }
 }

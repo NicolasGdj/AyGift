@@ -142,7 +142,7 @@
 .podium-grid > .item-card:nth-child(3) .podium-rank { height: clamp(2.4rem, 5vw, 4.1rem); background: color-mix(in srgb, var(--accent) 15%, var(--surface)); color: var(--text); }
 .podium-grid .item-category { display: none; }
 .photo-placeholder { display: grid; place-items: center; color: var(--accent); background: var(--tint); }
-.mystery-illustration { display: block; width: 67%; height: auto; max-width: 9rem; }
+.mystery-illustration { display: block; width: 90%; height: auto; max-width: 13rem; max-height: 90%; }
 .mystery-box, .mystery-lid { stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .mystery-box { fill: var(--surface); }
 .mystery-lid { fill: color-mix(in srgb, currentColor 22%, var(--surface)); }

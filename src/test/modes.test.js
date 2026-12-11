@@ -152,6 +152,33 @@ test('browser sessions are private and scoped to the current catalog and role', 
   assert.equal(imported.data.errors.length, 1);
   assert.deepEqual((await request('/alice/api/categories')).data.map(category => category.name), ['Valid category']);
 
+  const [original] = imported.data.created;
+  const itemBatch = (operation, method, body, slug = 'alice') => request(`/${slug}/api/items/${operation}`, {
+    method, headers: ownerHeaders, body
+  });
+  const guest = (await request('/alice/api/bookings/session', { method: 'POST', body: { name: 'Private guest' } })).data.token;
+  await request('/alice/api/bookings', { method: 'POST', guest, body: { item_id: original.id, interested: true } });
+  assert.equal((await itemBatch('export', 'POST', { ids: [original.id] }, 'bob')).status, 401);
+  const exported = await itemBatch('export', 'POST', { ids: [original.id] });
+  assert.deepEqual(exported.data, [{ id: original.id, name: 'Valid item', categoryName: 'Valid category', categoryDescription: null,
+    description: null, price: null, link: null, image: null, owned: false, last_interest_date: null }]);
+  const roundTrip = await itemBatch('bulk', 'POST', [
+    { ...exported.data[0], price: 18.5, categoryName: 'Imported category', category_id: 9999 },
+    { id: 9999, categoryName: 'Unused category' },
+    { name: 'Second item', categoryName: 'Imported category' }
+  ]);
+  assert.equal(roundTrip.status, 207);
+  assert.equal(roundTrip.data.updated[0].id, original.id);
+  assert.equal(roundTrip.data.updated[0].price, 18.5);
+  assert.equal(roundTrip.data.errors[0].index, 1);
+  const ids = [original.id, roundTrip.data.created[0].id];
+  assert.equal((await itemBatch('bulk', 'PATCH', { ids, category_id: original.category_id })).status, 204);
+  assert.equal((await request(`/alice/api/items/${original.id}`)).data.booking_count, 1);
+  assert.equal((await itemBatch('bulk', 'DELETE', { ids: [...ids, 9999] })).status, 404);
+  assert.equal((await request('/alice/api/items')).data.length, 2);
+  assert.equal((await itemBatch('bulk', 'DELETE', { ids })).status, 204);
+  assert.deepEqual((await request('/alice/api/items')).data, []);
+
   const updated = await request('/alice/api/auth/credentials', {
     method: 'PUT', headers: ownerHeaders, body: { currentPassword: initialPassword, password: 'updated-catalog-password' }
   });
@@ -824,6 +851,46 @@ test('SAS preserves legacy accounts and publishes the saved directory presentati
     method: 'PUT', token, body: { name: 'Famille', displayName: '   ' }
   })).status, 200);
   assert.doesNotMatch(publicGroups((await request('/')).data)[0], /<h2>/);
+});
+
+test('only SuperAdmin can confirm account deletion and free its address for a new catalog', { timeout: 20000 }, async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-sas-delete-'));
+  const request = await startServer(t, { APP_MODE: 'sas', SAS_DATA_DIR: folder, SAS_JWT_SECRET: '' });
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const { data: { token } } = await request('/api/sas/login', { method: 'POST', body: { code: '000000' } });
+  const create = (slug, name) => request('/api/sas/accounts', { method: 'POST', token, body: { slug, name, password: initialPassword } });
+  const name = 'Catalogue à réimporter';
+  assert.equal((await create('original', name)).status, 201);
+  assert.equal((await create('voisin', 'Voisin')).status, 201);
+  const { data: { token: owner } } = await request('/original/api/auth/login', {
+    method: 'POST', body: { method: 'password', password: initialPassword }
+  });
+  const { data: { id: category } } = await request('/original/api/categories', {
+    method: 'POST', token: owner, body: { name: 'Cadeaux' }
+  });
+  const { data: item } = await request('/original/api/items', {
+    method: 'POST', token: owner, body: { name: 'Ancien cadeau', category_id: category, imageData: png }
+  });
+  assert.equal((await request(item.image)).status, 200);
+  const { data: accounts } = await request('/api/sas/accounts', { token });
+  const { id } = accounts.find(account => account.slug === 'original');
+  const confirmation = { id, name, confirmed: true };
+  const remove = (session, body = confirmation) => request('/api/sas/accounts/original', { method: 'DELETE', token: session, body });
+  assert.equal((await remove()).status, 401);
+  assert.equal((await remove(owner)).status, 401);
+  assert.equal((await remove(token, { ...confirmation, confirmed: false })).status, 400);
+  assert.equal((await remove(token, { ...confirmation, name: 'Autre nom' })).status, 400);
+  assert.equal((await request('/original')).status, 200);
+  assert.equal((await remove(token)).status, 204);
+  assert.equal((await request('/original')).status, 404);
+  assert.equal((await request(item.image)).status, 404);
+  await assert.rejects(readFile(path.join(folder, 'catalogs', id, 'catalog.sqlite')), { code: 'ENOENT' });
+  assert.doesNotMatch((await request('/')).data, /href="\/original"/);
+  assert.equal((await request('/voisin')).status, 200);
+  assert.equal((await create('original', name)).status, 201);
+  assert.equal((await remove(token)).status, 409);
+  assert.deepEqual((await request('/original/api/items')).data, []);
+  assert.equal((await request('/original/api/auth/verify', { token: owner })).status, 401);
 });
 
 test('SAS requires the owner and their own current credential for every credential change', { timeout: 30000 }, async t => {

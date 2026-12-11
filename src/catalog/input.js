@@ -45,11 +45,11 @@ export function categoryFields(input, partial = false) {
   return fields;
 }
 
-export function itemFields(input, { current, importing = false } = {}) {
+export function itemFields(input, { current, importing = false, categoryByName = false, knownImage = null } = {}) {
   record(input);
   const fields = {};
   if (!current || Object.hasOwn(input, 'name')) fields.name = text(input.name, 255, 'le nom', true);
-  if ((!current && !importing) || Object.hasOwn(input, 'category_id')) {
+  if (!categoryByName && ((!current && !importing) || Object.hasOwn(input, 'category_id'))) {
     fields.category_id = positiveId(input.category_id);
     if (!fields.category_id) invalid('Choisissez une catégorie existante.');
   }
@@ -73,7 +73,7 @@ export function itemFields(input, { current, importing = false } = {}) {
   }
   if (Object.hasOwn(input, 'link') && input.link !== current?.link) fields.link = url(input.link, 'Le lien');
   if (Object.hasOwn(input, 'image') && input.image !== current?.image && input.imageData === undefined) {
-    fields.image = url(input.image, 'L’image');
+    fields.image = input.image === knownImage ? knownImage : url(input.image, 'L’image');
   }
   return fields;
 }

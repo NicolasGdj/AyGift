@@ -1,42 +1,80 @@
-<dialog v-if="showBulkImport" v-modal class="modal bulk-modal" aria-labelledby="bulk-title" closedby="any" @cancel.prevent="closeBulkImport">
+<dialog v-if="showBulkImport" v-modal class="modal bulk-modal" aria-labelledby="bulk-title" closedby="any"
+  @cancel.prevent="!bulkImportPending && closeBulkImport()">
   <form class="modal-form" @submit.prevent="submitBulkJson">
     <div class="dialog-heading">
       <h2 id="bulk-title" tabindex="-1" autofocus>Importer des articles en JSON</h2>
-      <button type="button" class="btn back-btn icon-button" aria-label="Fermer" @click="closeBulkImport"><ui-icon name="close"></ui-icon></button>
+      <button type="button" class="btn back-btn icon-button" aria-label="Fermer" :disabled="bulkImportPending" @click="closeBulkImport"><ui-icon name="close"></ui-icon></button>
     </div>
-    <details class="editor-options bulk-guide">
-      <summary>Structure des articles</summary>
-      <p class="hint">Collez un article ou une liste d’articles au format JSON.</p>
-      <dl class="bulk-fields">
-        <dt><code>name</code></dt><dd>Nom de l’article, obligatoire.</dd>
-        <dt><code>category_id</code> ou <code>category_name</code></dt><dd>Identifiant numérique d’une catégorie existante, ou son nom. Un nouveau nom crée la catégorie.</dd>
-        <dt><code>category_description</code></dt><dd>Description de la catégorie si elle est créée.</dd>
-        <dt><code>description</code></dt><dd>Description de l’article.</dd>
-        <dt><code>price</code></dt><dd>Prix en euros, en nombre (par exemple 18.5).</dd>
-        <dt><code>link</code>, <code>image</code></dt><dd>Adresses HTTP ou HTTPS du produit et de la photo.</dd>
-        <dt><code>owned</code></dt><dd><code>true</code> si l’article est déjà possédé, <code>false</code> sinon.</dd>
-        <dt><code>last_interest_date</code></dt><dd>Date de renouvellement de l’envie au format ISO 8601.</dd>
-      </dl>
-      <pre ref="bulkExample" tabindex="0" aria-label="Modèle JSON"><code>{{ bulkExampleJson }}</code></pre>
-      <div class="actions">
-        <button type="button" class="btn back-btn" @click="copyBulkExample"><ui-icon name="copy"></ui-icon> Copier le modèle</button>
-        <button v-if="!bulkJson.trim()" type="button" class="btn back-btn" @click="fillBulkExample">Insérer dans le champ</button>
-      </div>
-      <p v-if="bulkCopyStatus" class="hint" role="status">{{ bulkCopyStatus }}</p>
-    </details>
-    <div class="input-group">
-      <label for="bulk-json">JSON</label>
-      <textarea id="bulk-json" ref="bulkInput" v-model="bulkJson" spellcheck="false" autocapitalize="off" required></textarea>
-    </div>
+    <label class="input-group" for="bulk-file">Fichier JSON
+      <input id="bulk-file" type="file" accept=".json,application/json" :disabled="bulkImportPending" @change="readBulkFile">
+    </label>
+    <label class="input-group" for="bulk-json">Contenu JSON
+      <textarea id="bulk-json" v-model="bulkJson" spellcheck="false" autocapitalize="off" required :disabled="bulkImportPending"></textarea>
+    </label>
     <div class="modal-buttons">
-      <button type="submit" class="btn btn-primary">Importer</button>
+      <button type="submit" class="btn btn-primary" :disabled="bulkImportPending">{{ bulkImportPending ? 'Import en cours…' : 'Importer' }}</button>
     </div>
+    <p v-if="bulkImportError" class="error-text" role="alert">{{ bulkImportError }}</p>
     <div v-if="bulkImportResult" class="bulk-results" aria-live="polite">
-      <p>{{ bulkImportResult.created.length }} article(s) créé(s)</p>
+      <p>{{ bulkImportResult.created }} article(s) créé(s), {{ bulkImportResult.updated }} article(s) modifié(s)</p>
       <p v-if="bulkImportResult.errors.length" class="error-text">{{ bulkImportResult.errors.length }} erreur(s)</p>
       <ul v-if="bulkImportResult.errors.length">
         <li v-for="err in bulkImportResult.errors" :key="err.index">Entrée {{ err.index + 1 }} ({{ err.name || 'sans nom' }}) — {{ err.error }}</li>
       </ul>
+    </div>
+  </form>
+</dialog>
+
+<dialog v-if="bulkExport" v-modal class="modal bulk-modal" aria-labelledby="bulk-export-title" closedby="any" @cancel.prevent="bulkExport = null">
+  <div class="modal-form">
+    <div class="dialog-heading">
+      <h2 id="bulk-export-title" tabindex="-1" autofocus>Exporter les articles en JSON</h2>
+      <button type="button" class="btn back-btn icon-button" aria-label="Fermer" @click="bulkExport = null"><ui-icon name="close"></ui-icon></button>
+    </div>
+    <p v-if="bulkExport.error" class="error-text" role="alert">{{ bulkExport.error }}</p>
+    <template v-else>
+      <p v-if="!bulkExport.json" class="hint" role="status">Préparation de l’export…</p>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" :disabled="!bulkExport.json" @click="downloadBulkExport">Télécharger le fichier</button>
+        <button type="button" class="btn back-btn" :disabled="!bulkExport.json" @click="copyBulkExport"><ui-icon name="copy"></ui-icon> Copier le JSON</button>
+      </div>
+      <textarea v-if="bulkExport.showSource" ref="bulkExportSource" :value="bulkExport.json" aria-label="JSON à copier" spellcheck="false" readonly></textarea>
+      <p v-if="bulkExport.notice" class="hint" role="status">{{ bulkExport.notice }}</p>
+    </template>
+  </div>
+</dialog>
+
+<dialog v-if="showDataModel" v-modal class="modal bulk-modal" aria-labelledby="data-model-title" closedby="any" @cancel.prevent="showDataModel = false">
+  <div class="modal-form">
+    <div class="dialog-heading">
+      <h2 id="data-model-title" tabindex="-1" autofocus>Modèle de données</h2>
+      <button type="button" class="btn back-btn icon-button" aria-label="Fermer" @click="showDataModel = false"><ui-icon name="close"></ui-icon></button>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn back-btn" @click="copyDataModel"><ui-icon name="copy"></ui-icon> Copier le Markdown</button>
+      <button type="button" class="btn back-btn" @click="toggleDataModelPreview">{{ dataModelPreview ? 'Voir le texte Markdown' : 'Visualiser' }}</button>
+    </div>
+    <div v-if="dataModelPreview" class="bulk-model-preview" v-html="dataModelHtml"></div>
+    <textarea v-else ref="dataModelSource" :value="itemDataModel" class="bulk-model-source" aria-label="Texte Markdown du modèle" spellcheck="false" readonly></textarea>
+    <p v-if="dataModelCopyStatus" class="hint" role="status">{{ dataModelCopyStatus }}</p>
+  </div>
+</dialog>
+
+<dialog v-if="showBulkEdit" v-modal class="modal" aria-labelledby="bulk-edit-title" closedby="any" @cancel.prevent="!bulkActionPending && (showBulkEdit = false)">
+  <form class="modal-form" @submit.prevent="moveSelectedArticles">
+    <div class="dialog-heading">
+      <h2 id="bulk-edit-title">Changer la catégorie</h2>
+      <button type="button" class="btn back-btn icon-button" aria-label="Fermer" :disabled="bulkActionPending" @click="showBulkEdit = false"><ui-icon name="close"></ui-icon></button>
+    </div>
+    <label class="input-group" for="bulk-category">Catégorie des articles sélectionnés
+      <select id="bulk-category" v-model="bulkCategory" :disabled="bulkActionPending" required autofocus>
+        <option :value="null" disabled>Choisir une catégorie</option>
+        <option v-for="category in categoryList" :key="category.id" :value="category.id">{{ category.name }}</option>
+      </select>
+    </label>
+    <p v-if="bulkEditError" class="error-text" role="alert">{{ bulkEditError }}</p>
+    <div class="modal-buttons">
+      <button type="submit" class="btn btn-primary" :disabled="bulkActionPending || bulkCategory == null">Appliquer à la sélection</button>
     </div>
   </form>
 </dialog>

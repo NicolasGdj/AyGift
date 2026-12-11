@@ -9,7 +9,7 @@ createApp({
       password: '', enableOtp: false, busy: false, error: '', notice: '', setup: null, resetAccount: null,
       categories: [], accountCategory: '', editingCategory: null, categoryName: '', categoryDisplayName: '',
       categoryDescription: '', categoryDivider: true, description: '', editingAccount: null,
-      accountDescription: '', directoryTitle: ''
+      accountDescription: '', directoryTitle: '', accountToDelete: null, deleteName: '', deleteConfirmed: false
     };
   },
   computed: {
@@ -18,6 +18,10 @@ createApp({
       groups.set(null, { id: null, name: 'Sans catégorie', accounts: [] });
       for (const account of this.accounts) groups.get(account.categoryId)?.accounts.push(account);
       return [...groups.values()].filter(group => group.accounts.length);
+    },
+    canDeleteAccount() {
+      return this.deleteConfirmed && this.accountToDelete &&
+        this.deleteName.trim().normalize('NFC') === this.accountToDelete.name.trim().normalize('NFC');
     }
   },
   mounted() {
@@ -93,6 +97,9 @@ createApp({
       this.accountsLoaded = false;
       this.notice = '';
       this.resetAccount = null;
+      this.accountToDelete = null;
+      this.deleteName = '';
+      this.deleteConfirmed = false;
       this.editingAccount = null;
       this.accountDescription = '';
       this.directoryTitle = '';
@@ -231,6 +238,47 @@ createApp({
         sessionStorage.removeItem('aygift:delegate:/' + slug);
         this.resetAccount = null;
         this.notice = `Le mot de passe de ${account.name} a été réinitialisé. Ses autres sessions d’administration ont été révoquées.`;
+      });
+    },
+    openAccountDeletion(account) {
+      this.accountToDelete = account;
+      this.deleteName = '';
+      this.deleteConfirmed = false;
+      this.error = '';
+      this.notice = '';
+      this.$nextTick(() => this.$refs.deleteAccountDialog?.showModal());
+    },
+    closeAccountDeletion() {
+      const { slug } = this.accountToDelete;
+      this.$refs.deleteAccountDialog?.close();
+      this.accountToDelete = null;
+      this.deleteName = '';
+      this.deleteConfirmed = false;
+      this.error = '';
+      this.$nextTick(() => {
+        const trigger = this.$el.querySelector(`[data-account-actions="${slug}"]`);
+        (trigger || this.$refs.accountsHeading)?.focus();
+      });
+    },
+    confirmAccountDeletion() {
+      this.deleteConfirmed = true;
+      this.$nextTick(() => this.$refs.deleteAccountName?.focus());
+    },
+    removeAccount() {
+      if (!this.canDeleteAccount) return;
+      return this.run(async () => {
+        const { id, slug, name } = this.accountToDelete;
+        const { cleanupPending } = await this.request(`/accounts/${slug}`, {
+          method: 'DELETE', body: { id, name: this.deleteName, confirmed: this.deleteConfirmed }
+        });
+        this.accounts = this.accounts.filter(account => account.id !== id);
+        if (this.resetAccount?.id === id) this.selectPasswordReset(null);
+        if (this.editingAccount?.id === id) this.selectDescription(null);
+        if (this.setup?.slug === slug) this.setup = null;
+        sessionStorage.removeItem('aygift:delegate:/' + slug);
+        this.closeAccountDeletion();
+        this.notice = `Compte « ${name} » supprimé. Son adresse est disponible pour un nouvel import.`;
+        if (cleanupPending) this.notice += ' Le nettoyage des fichiers sera relancé au redémarrage du SAS.';
       });
     },
     openCatalog(account) {

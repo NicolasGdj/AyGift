@@ -9,6 +9,7 @@ import { expireAgentSession, expireCatalogAgentSessions } from './agent.js';
 import { browserSession, clearDelegatedSessions, clearSession, sendSession, sessionCredential } from '../middleware/sessionCookies.js';
 import { archiveLimit, importStandalone, StandaloneImportError } from '../catalog/standalone-import.js';
 import { accountCategoryOrder, defaultDirectoryTitle, directoryAccountOrder } from '../dao/sas.js';
+import { disconnectBookingCatalog } from '../http/booking-socket.js';
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const reservedSlugs = new Set(['admin', 'api', 'composants', 'images', 'js', 'vendor']);
@@ -48,7 +49,8 @@ async function prepareCredentials({ password, enableOtp }, slug) {
   return { credentials, qrCode };
 }
 
-export function createSasRoutes({ Account, AccountCategory, SuperAdmin, DirectorySettings, tenantDirectory, moveCategory, moveAccount }, adminSecret) {
+export function createSasRoutes({ Account, AccountCategory, SuperAdmin, DirectorySettings, tenantDirectory, moveCategory, moveAccount,
+  deleteAccount, purgeDeletedCatalog }, adminSecret) {
   const admin = express.Router();
   const tenantLogin = express.Router();
   const { limitLogin, limitCredentialUpdates, limitAdminOtp } = createLoginLimiter();
@@ -176,7 +178,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, Director
   admin.get('/accounts', async (_req, res, next) => {
     try {
       const accounts = await Account.findAll({ order: directoryAccountOrder });
-      res.json(accounts.map(account => ({ ...accountSummary(account), description: account.description })));
+      res.json(accounts.map(account => ({ ...accountSummary(account), id: account.id, description: account.description })));
     } catch (error) {
       next(error);
     }
@@ -269,6 +271,24 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, Director
       next(error);
     }
   }
+
+  admin.delete('/accounts/:slug', findAccount, parseLogin, async (req, res, next) => {
+    const account = req.account;
+    const { id, name, confirmed } = req.body || {};
+    if (id !== account.id) return res.status(409).json({ error: 'Le compte a changé. Actualisez la liste des comptes.' });
+    if (confirmed !== true || normalizeLabel(name) !== normalizeLabel(account.name)) {
+      return res.status(400).json({ error: 'Confirmez la suppression et saisissez le nom exact du compte.' });
+    }
+    try {
+      if (!await deleteAccount(account)) return res.status(409).json({ error: 'Ce compte est déjà en cours de suppression.' });
+      expireCatalogAgentSessions(id);
+      disconnectBookingCatalog(account);
+      if (!await purgeDeletedCatalog(id)) return res.status(202).json({ cleanupPending: true });
+      res.sendStatus(204);
+    } catch (error) {
+      next(error);
+    }
+  });
 
   admin.put('/accounts/:slug/credentials', limitCredentialUpdates, findAccount, parseLogin, async (req, res, next) => {
     const { password, code } = req.body || {};
