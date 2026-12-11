@@ -33,7 +33,6 @@
 .btn { border-radius: calc(var(--radius) * .8); }
 .btn-primary { transition: background-color .18s, transform .2s var(--ease-out), box-shadow .2s; }
 .btn-primary:active:not(:disabled) { transform: scale(.97); }
-.brand-mark .ui-icon { width: 1.2rem; height: 1.2rem; }
 .site-header-inner { min-height: 4rem; }
 .guest-navigation { border-top: 1px solid var(--line); }
 .guest-navigation .guest-nav {

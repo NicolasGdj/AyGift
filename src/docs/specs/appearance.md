@@ -6,7 +6,7 @@
 - Keep primary actions visible. Make secondary actions and advanced options available on demand. Icon controls have accessible names. Error and success messages are brief and appear near the relevant action.
 - Guest content stays centered on the page. On wide screens, quick navigation sits to its left. On narrow screens, quick navigation is horizontally scrollable.
 - Section headings share the same alignment. **Centered** is the default, with **Left aligned** as the alternative. Each divider appears above its heading.
-- The monogram stays on one line. The badge expands to fit up to eight characters, including on the welcome screen and in the mobile preview.
+- The welcome screen and catalog header show the site name alone when the optional monogram is empty. The monogram stays on one line when configured, and the badge expands to fit up to eight characters, including on the welcome screen and in the mobile preview.
 - State transitions, carousels, the quick navigation indicator, drag and drop, and Roulette use short, purposeful animations. The site honors reduced motion preferences.
 
 ## Customization
@@ -30,3 +30,4 @@ Use the mockups as layout references. Adapt text sizes and proportions to mobile
 
 - In Chrome and WebKit, verify narrow layouts, keyboard use, primary actions, and reduced motion.
 - Check the single-line monogram, centered content, dividers, and heading alignment across several themes.
+- At 320 px, verify that the welcome screen and catalog header show the site name alone when the monogram is empty. Set a monogram in Customization, verify it in the preview, and save to verify that it appears alongside the site name.

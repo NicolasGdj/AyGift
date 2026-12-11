@@ -28,8 +28,6 @@
 }
 .catalog-welcome .brand { display: flex; flex-wrap: wrap; justify-content: center; text-align: center; font-size: clamp(1.85rem, 8vw, 3rem); }
 .catalog-welcome .brand-mark { min-width: 2.6rem; min-height: 2.6rem; border-radius: var(--radius); }
-.catalog-welcome .brand-mark:has(svg) { background: var(--tint); color: var(--accent); }
-.catalog-welcome .brand-mark .ui-icon { width: 1.5rem; height: 1.5rem; }
 .catalog-welcome .welcome-copy { width: 100%; margin-top: 1.35rem; gap: .85rem; }
 .catalog-welcome .welcome-copy::before { content: ""; width: 3.25rem; height: .25rem; margin: 0 auto .25rem; border-radius: 1rem; background: var(--accent); }
 .catalog-welcome h1 { text-align: center; text-wrap: balance; font-size: clamp(1.55rem, 5vw, 2.4rem); }

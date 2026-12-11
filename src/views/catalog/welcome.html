@@ -4,7 +4,7 @@
   <section class="welcome-content">
     <button v-if="welcomeStep !== 'choice'" type="button" class="btn back-btn icon-button welcome-return" aria-label="Retour"
       :disabled="loginPending || guestPending" @click="welcomeStep = 'choice'"><ui-icon name="left"></ui-icon></button>
-    <div class="brand"><span class="brand-mark" aria-hidden="true"><template v-if="settings.appearance.monogram">{{ settings.appearance.monogram }}</template><ui-icon v-else name="gift"></ui-icon></span>{{ settings.welcome.siteName }}</div>
+    <div class="brand"><span v-if="settings.appearance.monogram" class="brand-mark" aria-hidden="true">{{ settings.appearance.monogram }}</span>{{ settings.welcome.siteName }}</div>
     <div v-if="welcomeStep === 'choice'" class="welcome-copy view-enter">
       <h1>{{ settings.welcome.title || 'Les idées cadeaux de ' + owner }}</h1>
       <p v-if="settings.welcome.description" class="welcome-description">{{ settings.welcome.description }}</p>

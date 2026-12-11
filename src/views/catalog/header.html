@@ -3,7 +3,7 @@
       <div class="site-header-brand">
         <a v-if="isSasCatalog" href="/" class="btn back-btn icon-button" aria-label="Retour au répertoire des catalogues"
           title="Retour au répertoire des catalogues"><ui-icon name="left"></ui-icon></a>
-        <span class="brand"><span class="brand-mark" aria-hidden="true"><template v-if="guestSettings.appearance.monogram">{{ guestSettings.appearance.monogram }}</template><ui-icon v-else name="gift"></ui-icon></span>{{ guestSettings.welcome.siteName }}</span>
+        <span class="brand"><span v-if="guestSettings.appearance.monogram" class="brand-mark" aria-hidden="true">{{ guestSettings.appearance.monogram }}</span>{{ guestSettings.welcome.siteName }}</span>
       </div>
       <span v-if="!isAdmin && guestSettings.appearance.showGreeting" class="header-meta">Bonjour, {{ userName }}</span>
       <button v-if="isAdmin" type="button" class="btn back-btn icon-button" aria-label="Déconnexion" title="Déconnexion" @click="logout"><ui-icon name="logout"></ui-icon></button>
