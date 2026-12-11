@@ -13,7 +13,7 @@ function imageExtension(bytes) {
   return null;
 }
 
-export async function storeCroppedImage({ directory, urlPrefix }, data) {
+export function readCroppedImage(data) {
   if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > Math.ceil(maxBytes / 3) * 4) {
     throw new Error('Image invalide ou trop volumineuse.');
   }
@@ -22,10 +22,18 @@ export async function storeCroppedImage({ directory, urlPrefix }, data) {
   if (bytes.length > maxBytes || !extension) {
     throw new Error('Image invalide ou trop volumineuse.');
   }
+  return { bytes, extension };
+}
+
+export async function storeItemImage({ directory, urlPrefix }, { bytes, extension }) {
   const name = randomUUID() + extension;
   await fs.mkdir(directory, { recursive: true });
   await fs.writeFile(path.join(directory, name), bytes, { flag: 'wx' });
   return urlPrefix + name;
+}
+
+export async function storeCroppedImage(images, data) {
+  return storeItemImage(images, readCroppedImage(data));
 }
 
 export async function removeUnusedImage({ directory, urlPrefix }, Item, url) {

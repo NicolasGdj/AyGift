@@ -3,8 +3,8 @@ import { dataMethods, emptyPage } from './methods/data.js';
 import { formatPrice, itemMethods } from './methods/items.js';
 import { uiMethods } from './methods/ui.js';
 import { bulkExample, bulkMethods } from './methods/bulk.js';
-import { settingsMethods, orderedCategories } from './methods/settings.js';
-import { adminTabLabels, defaultSettings, guestTabLabels, maxFeaturedIds, maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows, maxRouletteButtonLength, maxTabIntroLength, maxTabTitleLength, rouletteSpeeds, rouletteStyles } from './settings.js';
+import { settingsMethods } from './methods/settings.js';
+import { adminTabLabels, defaultSettings, guestTabLabels, maxFeaturedIds, maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows, maxRouletteButtonLength, maxTabIntroLength, maxTabTitleLength, orderedCategories, rouletteSpeeds, rouletteStyles } from './settings.js';
 import { colorLabels, hasLowContrast, palettes, styleOptions } from './themes.js';
 import { profileMethods } from './methods/profile.js';
 import { cropGeometry, imageMethods } from './methods/images.js';
@@ -15,8 +15,11 @@ import { reorderList } from './reorder-list.js';
 import { articlePicker } from './article-picker.js';
 import { menuDirective, quickNavigation, uiIcon } from './navigation.js';
 import { priceRange } from './price-range.js';
+import { agentChat } from './agent-chat.js';
+import { agentProposal } from './agent-proposal.js';
+import { agentTopEditor } from './agent-top-editor.js';
 
-const partials = ['welcome', 'main', 'admin', 'pages-admin', 'page-dialogs', 'modals', 'bulk', 'notifications', 'gift-shelf', 'item-card'];
+const partials = ['welcome', 'main', 'admin', 'pages-admin', 'page-dialogs', 'modals', 'bulk', 'notifications', 'agent', 'agent-proposal', 'gift-shelf', 'item-card'];
 const templates = await Promise.all(partials.map(async (name) => {
   const response = await fetch(`/composants/${name}.html`);
   if (!response.ok) throw new Error(`Impossible de charger ${name}`);
@@ -24,7 +27,7 @@ const templates = await Promise.all(partials.map(async (name) => {
 }));
 const app = document.getElementById('app');
 const pagesTemplate = templates[partials.indexOf('pages-admin')];
-app.innerHTML = templates.slice(0, -2).filter((_, index) => partials[index] !== 'pages-admin')
+app.innerHTML = templates.slice(0, -2).filter((_, index) => !['pages-admin', 'agent', 'agent-proposal'].includes(partials[index]))
   .join('').replace('<!-- admin-pages -->', () => pagesTemplate);
 
 Vue.createApp({
@@ -43,6 +46,7 @@ Vue.createApp({
       userName: '',
       defaultOwner: 'Owner',
       isAdmin: false,
+      agentEnabled: false,
       token: null,
       credentialStatus: null,
       credentialsPending: false,
@@ -92,6 +96,7 @@ Vue.createApp({
       catalogTimer: null,
       selectedCategory: null,
       selectedItem: null,
+      agentArticle: null,
       itemReservations: [],
       reservationLoading: false,
       reservationError: false,
@@ -162,13 +167,14 @@ Vue.createApp({
     editablePageSections() { return this.adminView === 'avoid' ? this.draft.avoidGroups : this.draft.profileCategories; },
     adminViews() {
       const views = { ...this.adminTabLabels, ...this.settings.adminTabTitles };
+      if (this.agentEnabled) views.agent = 'Agent';
       if (this.credentialStatus) views.security = 'Sécurité';
       return views;
     },
     adminGroup() {
       if (['articles', 'owned', 'categories'].includes(this.adminView)) return 'catalog';
       if (this.adminView === 'pages' || this.pageViews.some(page => page.view === this.adminView)) return 'pages';
-      if (['security', 'preview'].includes(this.adminView)) return this.adminView;
+      if (['security', 'preview', 'agent'].includes(this.adminView)) return this.adminView;
       return 'customize';
     },
     guestViews() {
@@ -257,6 +263,9 @@ Vue.createApp({
 .component('quick-navigation', quickNavigation)
 .component('ui-icon', uiIcon)
 .component('price-range', priceRange)
+.component('agent-chat', { ...agentChat, template: templates[partials.indexOf('agent')] })
+.component('agent-proposal', { ...agentProposal, template: templates[partials.indexOf('agent-proposal')] })
+.component('agent-top-editor', agentTopEditor)
 .component('reorder-list', reorderList)
 .component('article-picker', articlePicker)
 .component('roulette-display', rouletteDisplay)
@@ -295,7 +304,7 @@ Vue.createApp({
       this.suppressClick = false;
       const track = event.currentTarget;
       if (!this.carousel || event.pointerType !== 'mouse' || event.button !== 0 ||
-          track.scrollWidth <= track.clientWidth || event.target.closest('.interest-button, .shelf-page')) return;
+          track.scrollWidth <= track.clientWidth || event.target.closest('.interest-button, .shelf-page, [data-shelf-action]')) return;
       this.drag = { pointer: event.pointerId, x: event.clientX, scroll: track.scrollLeft };
     },
     moveDrag(event) {
@@ -361,7 +370,7 @@ Vue.createApp({
     :loading="eager ? 'eager' : 'lazy'" @error="showPlaceholder">`
 })
 .component('item-card', {
-  props: ['item', 'category', 'preview', 'interested', 'count', 'pending', 'priority', 'podium', 'examplesOnly'],
+  props: ['item', 'category', 'preview', 'interested', 'count', 'pending', 'priority', 'podium', 'examplesOnly', 'readOnly'],
   emits: ['details', 'interest'],
   methods: { formatPrice },
   template: templates.at(-1)

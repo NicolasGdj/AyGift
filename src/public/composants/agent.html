@@ -1,0 +1,48 @@
+<section class="agent-workspace" :class="{ 'agent-workspace-empty': !state?.message }" aria-label="Agent">
+  <template v-if="!state?.message">
+    <header class="agent-intro">
+      <span class="agent-avatar"><ui-icon name="sparkles"></ui-icon></span>
+      <h2>Que souhaitez-vous faire ?</h2>
+      <p class="hint">Cherchez un article ou préparez des changements au catalogue.</p>
+    </header>
+    <p v-if="state?.status" class="agent-notice" role="status"><ui-icon name="check"></ui-icon>{{ state.status }}</p>
+    <form class="agent-composer" @submit.prevent="send">
+      <label class="sr-only" for="agent-message">Votre demande</label>
+      <textarea id="agent-message" ref="composer" v-model="input" rows="2" maxlength="4000"
+        placeholder="Ex. Trouve trois jeux de société à moins de 25 €"
+        :disabled="!channel || working"></textarea>
+      <button type="submit" class="btn btn-primary agent-send" aria-label="Envoyer" :disabled="!channel || working || !input.trim()">
+        <ui-icon name="send"></ui-icon>
+      </button>
+    </form>
+  </template>
+
+  <article v-else class="agent-turn" aria-label="Demande en cours">
+    <p ref="request" tabindex="-1" class="agent-message-user">{{ state.message }}</p>
+    <div v-if="thinking" class="agent-progress" role="status">
+      <div class="agent-progress-inner">
+        <span class="agent-avatar"><ui-icon name="sparkles"></ui-icon></span>
+        <strong>{{ state.status || 'Analyse de votre demande…' }}</strong>
+      </div>
+    </div>
+    <div v-else-if="state.reply?.text" class="agent-response">
+      <span class="agent-avatar"><ui-icon name="sparkles"></ui-icon><span class="sr-only">Agent</span></span>
+      <div class="agent-response-copy">
+        <p class="agent-message-reply" aria-live="polite">{{ state.reply.text }}</p>
+      </div>
+    </div>
+    <p v-if="state.error" class="error-text" role="alert">{{ state.error }}</p>
+    <agent-proposal v-if="state.previews.length" :state="state" :categories="categories" :working="working"
+      :error="error" :photos="photos" @editing="editing = $event; error = ''" @change="saveDraft" @approve="approve" @reject="reject"
+      @article="openArticle"></agent-proposal>
+    <button v-else-if="!thinking" type="button" class="btn back-btn agent-new-request" :disabled="working" @click="reject">
+      <ui-icon name="plus"></ui-icon> Nouvelle demande
+    </button>
+    <details v-if="state.reply?.sources.length" class="agent-sources">
+      <summary>Sources</summary>
+      <ul><li v-for="[url, title] in state.reply.sources" :key="url"><a :href="url" target="_blank" rel="noopener noreferrer">{{ title }}</a></li></ul>
+    </details>
+  </article>
+  <p v-if="error && !editing" class="error-text" role="alert">{{ error }}</p>
+  <button v-if="!channel && !busy" type="button" class="btn back-btn agent-new-request" @click="connect">Réessayer</button>
+</section>

@@ -1,0 +1,129 @@
+<section class="agent-proposal" aria-label="Brouillon de l’Agent">
+  <h2>Propositions <span class="agent-proposal-count">{{ state.previews.length }}</span></h2>
+  <div v-for="group in groups" :key="group.start + ':' + group.catalogCards" class="agent-step"
+    :style="{ '--step-delay': Math.min(group.start, 7) * 55 + 'ms' }">
+    <gift-shelf v-if="group.catalogCards" class="agent-item-shelf" :items="group.cards" label="Articles proposés" carousel>
+      <template #card="{ item: { preview, index } }">
+        <item-card :item="article(preview)" :category="preview.categoryName" examples-only @details="openArticle(preview, index, true)">
+          <template #actions>
+            <div class="agent-item-actions">
+              <span class="agent-action-label">{{ labels[preview.type] }}</span>
+              <button type="button" class="btn back-btn" data-shelf-action :aria-label="'Modifier ' + preview.after.name"
+                :disabled="working || editIndex !== null" @click="openArticle(preview, index, false)"><ui-icon name="edit"></ui-icon> Modifier</button>
+            </div>
+          </template>
+        </item-card>
+      </template>
+    </gift-shelf>
+    <ol v-else class="agent-cards" :start="group.start + 1">
+      <li v-for="{ preview, index } in group.cards" :key="index" class="agent-card"
+        :class="{ 'agent-card-editing': editIndex === index }">
+        <div v-if="isItem(preview)" class="agent-thumb">
+          <product-photo :src="withDraftPhoto(preview.after || preview.before).image" referrerpolicy="no-referrer"></product-photo>
+        </div>
+        <span v-else class="agent-step-icon">
+          <ui-icon :name="actionIcon(preview.type)"></ui-icon>
+        </span>
+        <div class="agent-card-copy">
+          <span class="agent-action-label">{{ labels[preview.type] }}</span>
+          <strong v-if="preview.type !== 'set_top_picks'">{{ titleOf(preview) }}</strong>
+          <p v-if="isItem(preview)" class="hint">{{ itemSummary(preview) }}</p>
+          <p v-if="preview.after?.owned === true" class="hint">Déjà possédé</p>
+          <p v-if="preview.after?.description">{{ preview.after.description }}</p>
+          <a v-if="isProductLink(preview.after?.link)" :href="preview.after.link" target="_blank" rel="noopener noreferrer">Voir le produit</a>
+          <details v-if="preview.before?.id && preview.after?.name" class="hint">
+            <summary>Avant modification</summary>
+            <p>{{ preview.before.name }}<template v-if="preview.before.categoryName"> · {{ preview.before.categoryName }}</template><template v-if="preview.before.price != null"> · {{ formatPrice(preview.before.price) }}</template></p>
+            <p v-if="preview.before.description">{{ preview.before.description }}</p>
+            <p v-if="typeof preview.before.owned === 'boolean'">{{ preview.before.owned ? 'Déjà possédé' : 'Idée cadeau' }}</p>
+            <a v-if="isProductLink(preview.before.link)" :href="preview.before.link" target="_blank" rel="noopener noreferrer">Ancien lien du produit</a>
+          </details>
+          <p v-if="preview.type === 'set_color'" class="agent-color">
+            <span><i :style="{ backgroundColor: preview.before }"></i>{{ preview.before }}</span>
+            <span>→</span>
+            <span><i :style="{ backgroundColor: preview.after }"></i>{{ preview.after }}</span>
+          </p>
+          <p v-if="preview.type === 'set_page'">{{ preview.after ? 'Afficher' : 'Masquer' }} pour les invités</p>
+          <p v-if="preview.type === 'renew_interest'">
+            {{ preview.enabled ? 'Remontera dans les envies récentes.' : 'La date sera actualisée. Les envies récentes sont masquées.' }}
+          </p>
+          <p v-if="preview.type === 'move_category'">Position {{ preview.from }} → {{ preview.to }}</p>
+          <details v-if="preview.type === 'move_category'" class="hint">
+            <summary>Nouvel ordre</summary>
+            <ol><li v-for="category in preview.after" :key="category.id">{{ category.name }}</li></ol>
+          </details>
+          <div v-if="preview.type === 'delete_category' || preview.reservations" class="agent-impact">
+            <p v-if="preview.type === 'delete_category'">Articles supprimés avec la catégorie : {{ preview.affected.length }}</p>
+            <p v-if="preview.reservations">Réservations supprimées : {{ preview.reservations }}</p>
+            <details v-if="preview.affected?.length">
+              <summary>Articles concernés</summary>
+              <ul><li v-for="item in preview.affected" :key="item.id">{{ item.name }}</li></ul>
+            </details>
+          </div>
+        </div>
+        <button v-if="preview.type === 'renew_interest'" type="button" class="btn back-btn icon-button"
+          :aria-label="'Retirer le renouvellement de ' + titleOf(preview)" :disabled="working || editIndex !== null"
+          @click="removeAction(index)"><ui-icon name="close"></ui-icon></button>
+        <button v-else type="button" class="btn back-btn icon-button agent-card-edit" :data-agent-edit="index"
+          :aria-label="'Modifier ' + titleOf(preview)" :aria-expanded="editIndex === index"
+          :disabled="working || editIndex !== null" @click="openEditor(index)"><ui-icon name="edit"></ui-icon></button>
+        <div v-if="preview.type === 'set_top_picks'" class="agent-podium-review">
+          <p v-if="!preview.enabled" class="hint">Le Top est masqué pour les invités.</p>
+          <p v-else-if="preview.visibleCount < 3" class="hint">Nombre de places affichées aux invités : {{ preview.visibleCount }}.</p>
+          <section v-for="version in [{ label: 'Avant', items: preview.before }, { label: 'Après', items: preview.after }]" :key="version.label" :aria-label="version.label">
+            <h3>{{ version.label }}</h3>
+            <div v-if="version.items.length" class="item-grid podium-grid" :data-podium-size="version.items.length" :style="{ '--podium-columns': version.items.length }">
+              <item-card v-for="(item, rank) in version.items" :key="item.id" :item="withDraftPhoto(item)" :category="categoryNames[item.category_id]"
+                :priority="rank + 1" podium examples-only read-only></item-card>
+            </div>
+            <p v-else class="hint">Aucun article dans le Top.</p>
+          </section>
+        </div>
+      </li>
+    </ol>
+
+    <form v-if="edit && group.cards.some(card => card.index === editIndex)" class="agent-edit" @submit.prevent="saveEditor">
+      <fieldset :disabled="working">
+        <legend>{{ titleOf(state.previews[editIndex]) }}</legend>
+        <agent-top-editor v-if="edit.type === 'set_top_picks'" v-model="edit.item_ids"
+          :items="state.previews[editIndex].selection" :categories="categoryNames"></agent-top-editor>
+        <div v-else class="agent-edit-fields">
+          <label v-if="'name' in edit" class="input-group">Nom<input v-model.trim="edit.name" required maxlength="255"></label>
+          <label v-if="'category' in edit" class="input-group">Catégorie
+            <select v-model="edit.category" required><option v-for="category in categoryOptions" :key="category.id" :value="category.id">{{ category.name }}</option></select>
+          </label>
+          <label v-if="edit.type === 'move_category'" class="input-group">Nouvelle position
+            <select v-model.number="edit.position" required>
+              <option v-for="position in state.previews[editIndex].after.length" :key="position" :value="position">{{ position }}</option>
+            </select>
+          </label>
+          <label v-if="'description' in edit" class="input-group agent-field-wide">Description
+            <textarea :value="edit.description" @input="edit.description = $event.target.value || null" :maxlength="edit.type === 'create_category' ? 1000 : 4000" rows="2"></textarea>
+          </label>
+          <template v-if="'color' in edit">
+            <label class="input-group">Élément
+              <select v-model="edit.key"><option v-for="(label, key) in colors" :key="key" :value="key">{{ label }}</option></select>
+            </label>
+            <label class="input-group">Couleur<input type="color" v-model="edit.color"></label>
+          </template>
+          <template v-if="'enabled' in edit">
+            <label class="input-group">Page ou section
+              <select v-model="edit.key"><option v-for="(label, key) in pages" :key="key" :value="key">{{ label }}</option></select>
+            </label>
+            <label class="agent-edit-check"><input type="checkbox" v-model="edit.enabled"> Afficher pour les invités</label>
+          </template>
+        </div>
+        <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+        <div class="actions">
+          <button v-if="editableFields" type="submit" class="btn btn-primary">Enregistrer</button>
+          <button type="button" class="btn back-btn" @click="closeEditor">Annuler</button>
+          <button type="button" class="btn agent-remove" @click="removeAction(editIndex)"><ui-icon name="minus"></ui-icon> Retirer du brouillon</button>
+        </div>
+      </fieldset>
+    </form>
+  </div>
+  <div v-if="editIndex === null" class="actions agent-approval">
+    <button type="button" class="btn btn-primary" :disabled="working" @click="$emit('approve')"><ui-icon name="check"></ui-icon> Valider et appliquer</button>
+    <button type="button" class="btn back-btn" :disabled="working" @click="$emit('reject')">Refuser</button>
+  </div>
+</section>

@@ -1,4 +1,7 @@
+.env
 .vscode/settings.json
 **/.2fa-secret.json
+**/*.sqlite
+**/*.sqlite-*
 **/data/sas/
 **/data/demo/

@@ -9,9 +9,11 @@
     @scroll.passive="updateScrollControls" @keydown.left.self.prevent="scroll(-1)" @keydown.right.self.prevent="scroll(1)"
     @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="endDrag" @lostpointercapture="endDrag"
     @pointerleave="leaveTrack" @dragstart="preventNativeDrag" @click.capture="preventDragClick">
-    <item-card v-for="(item, index) in items" :key="item.id" :item="item" :category="categories[item.category_id]" :preview="preview" :examples-only="examplesOnly"
-      :interested="!preview && item.user_interested" :count="preview ? 0 : item.booking_count" :pending="!!pending[item.id]"
-      :priority="ranked ? index + rankOffset + 1 : null" :podium="podium" @details="$emit('details', item)" @interest="$emit('interest', item)"></item-card>
+    <slot v-for="(item, index) in items" :key="item.id" name="card" :item="item">
+      <item-card :item="item" :category="categories[item.category_id]" :preview="preview" :examples-only="examplesOnly"
+        :interested="!preview && item.user_interested" :count="preview ? 0 : item.booking_count" :pending="!!pending[item.id]"
+        :priority="ranked ? index + rankOffset + 1 : null" :podium="podium" @details="$emit('details', item)" @interest="$emit('interest', item)"></item-card>
+    </slot>
     <button v-if="carousel && page?.hasMore" class="shelf-page" type="button" :disabled="page.pending" @click="$emit('more')">
       {{ page.pending ? 'Chargement…' : page.error ? 'Réessayer' : 'Afficher plus' }}
     </button>

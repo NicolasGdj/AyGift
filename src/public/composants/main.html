@@ -40,6 +40,7 @@
       <button type="button" class="nav-button" :aria-current="adminGroup === 'catalog' ? 'page' : null" @click="adminGroup !== 'catalog' && changeAdminView('articles')">Catalogue</button>
       <button type="button" class="nav-button" :aria-current="adminGroup === 'pages' ? 'page' : null" @click="changeAdminView('pages')">{{ adminViews.pages }}</button>
       <button type="button" class="nav-button" :aria-current="adminGroup === 'customize' ? 'page' : null" @click="adminGroup !== 'customize' && changeAdminView('appearance')">{{ adminViews.appearance }}</button>
+      <button v-if="agentEnabled" type="button" class="nav-button" :aria-current="adminView === 'agent' ? 'page' : null" @click="changeAdminView('agent')">Agent</button>
       <button type="button" class="nav-button preview-nav-button" :aria-current="adminView === 'preview' ? 'page' : null" :aria-label="adminViews.preview"
         :title="adminViews.preview" @click="previewDraftPage('home')"><ui-icon name="eye"></ui-icon><span>{{ adminViews.preview }}</span></button>
     </div>

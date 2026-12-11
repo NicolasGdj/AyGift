@@ -16,6 +16,7 @@
 
 ## Compatibility and persistence
 
+- At startup, AyGift reads the optional repository-root `.env` file. Existing process environment variables take precedence. The file is excluded from Git.
 - Upgrades preserve saved items, categories, reservations, images, credentials, and settings. New options use defaults compatible with previous behavior.
 - Legacy sizes and palettes appear as profile blocks. Historical categories on the Gifts to avoid page retain their descriptions and examples.
 - Draft data stays within the admin workflow until publication. Admin settings and the contents of a disabled Gifts to avoid page remain private.

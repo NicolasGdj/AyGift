@@ -17,6 +17,7 @@ export const itemMethods = {
   },
   closeItemDetail() {
     this.selectedItem = null;
+    this.agentArticle = null;
     this.reservationRequest++;
     this.itemReservations = [];
     this.reservationLoading = false;
@@ -93,6 +94,32 @@ export const itemMethods = {
     this.selectedItem = null;
     this.showItemForm = true;
   },
+  openAgentArticle(article) {
+    if (article.preview) {
+      this.agentArticle = article;
+      this.selectedItem = article.item;
+    } else {
+      this.editAgentArticle(article);
+    }
+  },
+  editAgentArticle(article) {
+    this.editItem(article.item);
+    this.agentArticle = article;
+  },
+  async removeAgentArticle() {
+    if (this.itemSaving || !this.agentArticle) return;
+    this.itemSaving = true;
+    this.itemSaveError = '';
+    try {
+      await this.agentArticle.remove();
+    } catch (error) {
+      this.itemSaveError = error.message;
+      return;
+    } finally {
+      this.itemSaving = false;
+    }
+    this.closeItemForm();
+  },
   async updateItem(item, body, message) {
     try {
       const response = await apiFetch(`/api/items/${item.id}`, {
@@ -138,22 +165,31 @@ export const itemMethods = {
     this.itemSaving = true;
     this.itemSaveError = '';
     const editing = this.editingItem;
+    const agentArticle = this.agentArticle;
     const form = { ...this.itemForm };
     try {
       const payload = { ...form, price: form.price === '' ? null : form.price, imageData: this.croppedImageData() };
-      const response = await apiFetch(editing ? `/api/items/${editing.id}` : '/api/items', {
-        method: editing ? 'PUT' : 'POST',
-        headers: getAuthHeaders(this.token),
-        body: JSON.stringify(payload)
-      });
-      if (!response.ok) {
-        throw new Error(response.status === 413 ? 'L’image est trop volumineuse.' : 'Impossible d’enregistrer cet article. Vérifiez le nom et la catégorie, puis réessayez.');
+      if (agentArticle) {
+        await agentArticle.save(payload);
+      } else {
+        const response = await apiFetch(editing ? `/api/items/${editing.id}` : '/api/items', {
+          method: editing ? 'PUT' : 'POST',
+          headers: getAuthHeaders(this.token),
+          body: JSON.stringify(payload)
+        });
+        if (!response.ok) {
+          throw new Error(response.status === 413 ? 'L’image est trop volumineuse.' : 'Impossible d’enregistrer cet article. Vérifiez le nom et la catégorie, puis réessayez.');
+        }
       }
     } catch (error) {
       this.itemSaveError = error.message || 'Impossible d’enregistrer cet article.';
       return;
     } finally {
       this.itemSaving = false;
+    }
+    if (agentArticle) {
+      this.closeItemForm();
+      return;
     }
     this.showNotification(editing ? 'Article modifié.' : 'Article ajouté.');
     if (continueAdding && !editing) {
@@ -168,6 +204,7 @@ export const itemMethods = {
   },
   resetItemForm(categoryId = null, owned = false) {
     this.editingItem = null;
+    this.agentArticle = null;
     this.itemSaveError = '';
     this.itemSavedNotice = '';
     this.resetImage();

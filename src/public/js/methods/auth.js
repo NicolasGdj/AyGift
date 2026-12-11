@@ -165,6 +165,7 @@ export const authMethods = {
     this.credentialsNotice = '';
     this.credentialsQrCode = '';
     this.isAdmin = false;
+    this.agentEnabled = false;
     this.userName = '';
     this.guestToken = '';
     this.adminSettingsReady = false;

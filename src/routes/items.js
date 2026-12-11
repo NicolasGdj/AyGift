@@ -1,10 +1,8 @@
 import express from 'express';
-import { col, fn, literal, Op, Transaction, where as sqlWhere } from 'sequelize';
+import { col, fn, literal, Op, Transaction } from 'sequelize';
+import { catalogFilters } from '../dao/catalogFilters.js';
 import { readSiteSettings } from '../dao/siteSettings.js';
 import { maxFeaturedIds } from '../public/js/settings.js';
-import path from 'path';
-import { promises as fs } from 'fs';
-import { randomUUID } from 'crypto';
 import { authenticateToken } from '../middleware/auth.js';
 import { ownsBooking, readGuest } from '../middleware/guest.js';
 import { removeUnusedImage, storeCroppedImage } from './itemImages.js';
@@ -24,36 +22,6 @@ function validateTenantLinks(body, images) {
   }
 }
 
-async function downloadImage(req, imageUrl) {
-  if (typeof imageUrl !== 'string' || !/^https?:\/\//i.test(imageUrl)) return null;
-  // Tenant-controlled URLs are loaded by the browser, outside the server network.
-  if (req.tenant) return httpUrl(imageUrl);
-  const { directory, urlPrefix } = req.catalog.images;
-  try {
-    await fs.mkdir(directory, { recursive: true });
-    const res = await fetch(imageUrl);
-    if (!res.ok) return null;
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.startsWith('image/')) return null;
-    const arrayBuf = await res.arrayBuffer();
-    let extGuess = contentType.split('/')[1] || 'jpg';
-    // Try to get extension from URL if present
-    try {
-      const urlObj = new URL(imageUrl);
-      const pathname = urlObj.pathname;
-      const match = pathname.match(/\.([a-zA-Z0-9]+)$/);
-      if (match) extGuess = match[1];
-    } catch (_) {}
-    const fileName = `${randomUUID()}.${extGuess}`;
-    const filePath = path.join(directory, fileName);
-    await fs.writeFile(filePath, Buffer.from(arrayBuf));
-    return urlPrefix + fileName;
-  } catch (e) {
-    console.error('Image download failed:', e.message);
-    return null;
-  }
-}
-
 const router = express.Router();
 
 const bookingInclude = model => ({ model, as: 'bookings', attributes: ['user'] });
@@ -64,38 +32,6 @@ function withBookingMetadata(item, guest) {
   data.user_interested = data.bookings.some(booking => ownsBooking(guest, booking.user));
   delete data.bookings;
   return data;
-}
-
-const accentedLetters = ['aàâäÀÂÄ', 'cçÇ', 'eéèêëÉÈÊË', 'iîïÎÏ', 'oôöÔÖ', 'uùûüÙÛÜ', 'yÿŸ', 'œŒ', 'æÆ'];
-
-function searchPattern(term) {
-  const characters = Array.from(term.normalize('NFC').toLowerCase(), character => {
-    const variants = accentedLetters.find(group => group.includes(character));
-    if (variants) return `[${variants}]`;
-    return '[*?'.includes(character) ? `[${character}]` : character;
-  });
-  return `*${characters.join('')}*`;
-}
-
-async function catalogFilters(Category, { category_id, search, priceMin, priceMax }) {
-  const where = {};
-  if (category_id) where.category_id = category_id;
-  if (priceMin || priceMax) {
-    where.price = {};
-    if (priceMin) where.price[Op.gte] = parseFloat(priceMin);
-    if (priceMax) where.price[Op.lte] = parseFloat(priceMax);
-  }
-  if (typeof search === 'string' && search.trim()) {
-    const pattern = searchPattern(search.trim());
-    const contains = column => sqlWhere(fn('glob', pattern, fn('lower', col(column))), 1);
-    const categories = await Category.findAll({ attributes: ['id'], where: contains('name') });
-    where[Op.or] = [
-      contains('Item.name'),
-      contains('Item.description'),
-      { category_id: categories.map(category => category.id) }
-    ];
-  }
-  return where;
 }
 
 function applyRouletteEligibility(where, { unreservedOnly }) {
@@ -246,8 +182,7 @@ router.post('/', authenticateToken, express.json({ limit: '4mb' }), async (req, 
       uploaded = await storeCroppedImage(images, imageData);
       body.image = uploaded;
     } else if (body.image) {
-      const localPath = await downloadImage(req, body.image);
-      if (localPath) body.image = uploaded = localPath;
+      body.image = httpUrl(body.image) ?? body.image;
     }
     if (req.tenant) validateTenantLinks(body, images);
     const item = await Item.create(body);
@@ -290,18 +225,13 @@ router.post('/bulk', authenticateToken, express.json(), async (req, res) => {
           }
         }
 
-        let imagePath = null;
-        if (raw.image) {
-          imagePath = await downloadImage(req, raw.image);
-        }
-
         const toCreate = {
           category_id: categoryId,
           name: raw.name,
           description: raw.description || null,
           price: raw.price ?? null,
           link: raw.link || null,
-          image: imagePath || null,
+          image: httpUrl(raw.image),
           owned: !!raw.owned,
           last_interest_date: raw.last_interest_date || null
         };

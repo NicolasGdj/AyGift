@@ -1,6 +1,6 @@
 <article class="item-card">
   <div class="item-card-body">
-    <button class="item-open" type="button" @click="$emit('details')">
+    <component :is="readOnly ? 'div' : 'button'" class="item-open" :type="readOnly ? null : 'button'" @click="!readOnly && $emit('details')">
       <div class="item-cover">
         <product-photo :src="item.image"></product-photo>
         <span v-if="priority && !podium" class="rank" :aria-label="'Position ' + priority">{{ priority }}</span>
@@ -12,8 +12,9 @@
         <reservation-badge v-if="!item.owned && !preview && !examplesOnly" :count="count" :interested="interested"></reservation-badge>
         <span v-if="item.price !== null && item.price !== '' && item.price !== undefined" class="item-price">{{ formatPrice(item.price) }}</span>
       </div>
-    </button>
-    <div v-if="!item.owned && !examplesOnly" class="item-card-bottom">
+    </component>
+    <div v-if="$slots.actions" class="item-card-bottom"><slot name="actions"></slot></div>
+    <div v-else-if="!item.owned && !examplesOnly" class="item-card-bottom">
       <button type="button" class="interest-button" :disabled="pending || preview" @click="$emit('interest')">
         {{ interested ? 'Retirer ma réservation' : count > 0 ? 'Réserver aussi' : 'Réserver' }}
       </button>

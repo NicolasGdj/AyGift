@@ -29,6 +29,7 @@ These documents define AyGift’s expected behavior and serve as the reference f
 | [Appearance and mobile experience](appearance.md) | Themes, layout, monogram, and motion |
 | [Modes, access, and data](modes-and-access.md) | Standalone, SAS, credentials, and compatibility |
 | [Local demo](local-demo.md) | Development startup, demo content, access, and persistence |
+| [Admin AI agent](admin-agent.md) | One-message requests, web research, editable proposals, and explicit approval |
 
 ## Changing a requirement
 

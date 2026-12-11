@@ -3,13 +3,6 @@ import { defaultSettings, maxFeaturedIds, publicSiteSettings } from '../settings
 import { themeStyles } from '../themes.js';
 import { moveEntry } from '../reorder-list.js';
 
-export function orderedCategories(categories, order) {
-  const positions = new Map(order.map((id, index) => [id, index]));
-  return [...categories].sort((a, b) =>
-    (positions.get(a.id) ?? order.length) - (positions.get(b.id) ?? order.length) || a.id - b.id
-  );
-}
-
 export const settingsMethods = {
   themeStyles,
   applySettings(settings) {
@@ -32,8 +25,9 @@ export const settingsMethods = {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
     if (!response.ok) throw new Error('Réglages indisponibles');
-    const { owner, settings } = await response.json();
+    const { owner, settings, agentEnabled } = await response.json();
     this.defaultOwner = owner;
+    this.agentEnabled = Boolean(token && agentEnabled);
     this.applySettings(settings);
     if (token) this.adminSettingsReady = true;
   },
@@ -96,6 +90,7 @@ export const settingsMethods = {
     }
   },
   changeAdminView(view) {
+    if (view === 'agent' && !this.agentEnabled) return;
     if (this.adminView === view) return;
     this.resetRoulette();
     this.adminView = view;
@@ -117,6 +112,22 @@ export const settingsMethods = {
     if (view === 'featured') this.loadFeaturedChoices();
     if (['profile', 'avoid'].includes(view)) this.loadProfileItems(this.editablePageSections);
     if (view === 'roulette') this.showRouletteDemo();
+  },
+  async refreshAfterAgent() {
+    const { settings, draft } = this;
+    try {
+      await this.loadSettings(this.token);
+      for (const [field, value] of Object.entries(draft)) {
+        if (field === 'colors') {
+          for (const [color, previous] of Object.entries(value)) {
+            if (previous !== settings.colors[color]) this.draft.colors[color] = previous;
+          }
+        } else if (JSON.stringify(value) !== JSON.stringify(settings[field])) this.draft[field] = value;
+      }
+    } catch {
+      this.showNotification('Réglages indisponibles. Actualisez le site pour relire les changements.', 'error');
+    }
+    await this.loadInitialData();
   },
   avoidExamples(value) {
     return value.split(/\r?\n/).map(row => row.trim()).filter(Boolean);

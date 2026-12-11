@@ -4,6 +4,8 @@ import QRCode from 'qrcode';
 import { Op, UniqueConstraintError } from 'sequelize';
 import { authenticateToken, SAS_JWT_SECRET, SAS_LOCAL_SETUP, signTenantToken } from '../middleware/auth.js';
 import { consumeOtp, createLoginLimiter, hashPassword, matchOtpStep, newOtp, tenantCredentialStatus, verifyPassword } from '../sasCredentials.js';
+import { isDirectLocalRequest } from '../middleware/localRequest.js';
+import { expireCatalogAgentSessions } from './agent.js';
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const reservedSlugs = new Set(['admin', 'api', 'composants', 'images', 'js', 'vendor']);
@@ -17,12 +19,6 @@ const normalizeLabel = value => typeof value === 'string' ? value.trim().normali
 const minimumPasswordLength = 8;
 const validPassword = password => typeof password === 'string' && password.length >= minimumPasswordLength && password.length <= 256;
 const normalizeOtp = code => typeof code === 'string' ? code.replace(/\s/g, '') : '';
-
-function isLocalSetupRequest(req) {
-  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
-    /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.get('Host') || '') &&
-    !req.get('Forwarded') && !req.get('X-Forwarded-For') && !req.get('X-Forwarded-Host');
-}
 
 function requireSuperAdmin(req, res, next) {
   const token = req.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1];
@@ -58,7 +54,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
     if (!/^[0-9]{6}$/.test(code)) return { verified: false };
     const retryAfter = limitAdminOtp();
     if (retryAfter) return { verified: false, retryAfter };
-    if (SAS_LOCAL_SETUP && code === '000000' && isLocalSetupRequest(req)) return { verified: true };
+    if (SAS_LOCAL_SETUP && code === '000000' && isDirectLocalRequest(req)) return { verified: true };
     return { verified: await consumeOtp(SuperAdmin, { id: 1 }, adminSecret, code) };
   };
 
@@ -193,6 +189,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
         where: { id, credentialsVersion }
       });
       if (!updated) return res.status(409).json({ error: 'Les identifiants ont changé. Réessayez avec un nouveau code SuperAdmin.' });
+      expireCatalogAgentSessions(id);
       res.json({ account: accountSummary({ ...account.get(), passwordHash }) });
     } catch (error) {
       next(error);
@@ -264,6 +261,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin }, adminS
       // Check the version and claim any OTP in the same write as the credential change.
       const [updated] = await Account.update(credentials, { where });
       if (!updated) return res.status(409).json({ error: 'Les identifiants ont changé ou le code OTP a déjà été utilisé.' });
+      expireCatalogAgentSessions(id);
 
       const account = { ...tenant.get(), ...credentials };
       res.json({

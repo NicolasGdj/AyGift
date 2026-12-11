@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
-export const JWT_SECRET = process.env.JWT_SECRET || 'aygift-secret-key-change-in-production';
+const configuredSecret = process.env.JWT_SECRET;
+export const JWT_SECRET = configuredSecret && configuredSecret !== 'aygift-secret-key-change-in-production'
+  && Buffer.byteLength(configuredSecret) >= 32 ? configuredSecret : randomBytes(32);
 export const SAS_LOCAL_SETUP = !process.env.SAS_JWT_SECRET;
 export const SAS_JWT_SECRET = process.env.SAS_JWT_SECRET || randomBytes(32);
 

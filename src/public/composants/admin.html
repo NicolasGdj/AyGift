@@ -7,7 +7,7 @@
     <button class="btn back-btn" type="button" @click="changeAdminView('pages')"><ui-icon name="left"></ui-icon>{{ adminViews.pages }}</button>
   </nav>
 
-  <div class="page-heading">
+  <div class="page-heading" :class="{ 'sr-only': adminView === 'agent' }">
     <h1 ref="adminHeading" tabindex="-1">{{ adminViews[adminView] }}</h1>
     <div v-if="adminView === 'articles' || adminView === 'owned'" class="actions">
       <button type="button" class="btn btn-primary" @click="addNewItem"><ui-icon name="plus"></ui-icon> Nouvel article</button>
@@ -77,6 +77,8 @@
   </section>
 
   <!-- admin-pages -->
+  <agent-chat v-if="adminView === 'agent' && agentEnabled" :token="token" :categories="categories"
+    @applied="refreshAfterAgent" @article="openAgentArticle"></agent-chat>
 
   <template v-if="adminView === 'categories'">
     <section class="panel">
@@ -282,7 +284,7 @@
       {{ pages.articles.pending ? 'Chargement…' : pages.articles.error ? 'Réessayer' : 'Afficher plus' }}
     </button>
   </section>
-  <div v-if="(settingsDirty || savingSettings) && !['articles', 'owned', 'security'].includes(adminView)" class="save-bar">
+  <div v-if="(settingsDirty || savingSettings) && !['articles', 'owned', 'security', 'agent'].includes(adminView)" class="save-bar">
     <span>{{ adminGroup === 'pages' ? 'Modifications non publiées' : 'À enregistrer' }}</span>
     <button v-if="adminGroup === 'pages' && adminView !== 'pages'" type="submit" form="page-settings" class="btn btn-primary"
       :disabled="!adminSettingsReady || !settingsDirty || savingSettings">{{ savingSettings ? 'Publication…' : 'Publier' }}</button>

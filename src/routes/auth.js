@@ -4,6 +4,7 @@ import speakeasy from 'speakeasy';
 import { JWT_SECRET, verifyToken } from '../middleware/auth.js';
 import { readOtpSecretFile } from '../otpSecretFile.js';
 import { tenantCredentialStatus } from '../sasCredentials.js';
+import { isDirectLocalRequest } from '../middleware/localRequest.js';
 
 const router = express.Router();
 
@@ -62,7 +63,7 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid code' });
     }
 
-    const developmentOnly = process.env.NODE_ENV === 'development' && code === '000000';
+    const developmentOnly = process.env.NODE_ENV === 'development' && code === '000000' && isDirectLocalRequest(req);
     if (!developmentOnly) {
       const secret = readOtpSecretFile();
       if (!secret) {

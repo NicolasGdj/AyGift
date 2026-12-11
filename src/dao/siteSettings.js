@@ -10,8 +10,8 @@ export function defineSiteSettings(sequelize) {
   return SiteSettings;
 }
 
-export async function readSiteSettings(SiteSettings, { migrateProfile = true } = {}) {
-  const row = await SiteSettings.findByPk(1);
+export async function readSiteSettings(SiteSettings, { migrateProfile = true, transaction } = {}) {
+  const row = await SiteSettings.findByPk(1, { transaction });
   const saved = row?.settings;
   const settings = {
     ...defaultSettings,

@@ -6,6 +6,7 @@
 - The crop frame supports dragging and two-finger pinch gestures. A zoom slider and keyboard controls provide alternatives. A crop grid guides positioning.
 - The available formats are **Original**, **Square**, **Landscape**, and **Portrait**. The user can rotate the photo and reset the crop. The saved photo matches the crop preview.
 - Unreadable or oversized files produce an actionable message. If a remote image blocks cropping, the interface suggests choosing a file from the device.
+- The browser loads remote image URLs. Catalog creation and import do not download remote images on the server.
 
 ## Fallback illustration
 

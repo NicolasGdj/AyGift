@@ -75,6 +75,13 @@ export const defaultSettings = {
 export const maxFeaturedLimit = 30;
 export const maxFeaturedTitleLength = 120;
 export const maxFeaturedIds = 200;
+
+export function orderedCategories(categories, order) {
+  const positions = new Map(order.map((id, index) => [id, index]));
+  return [...categories].sort((a, b) =>
+    (positions.get(a.id) ?? order.length) - (positions.get(b.id) ?? order.length) || a.id - b.id
+  );
+}
 export const maxPreferenceRows = 30;
 export const maxTabTitleLength = 80;
 export const maxTabIntroLength = 400;

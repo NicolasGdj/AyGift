@@ -26,7 +26,7 @@
     <fieldset class="editor-fields" :disabled="itemSaving">
       <div class="input-group">
         <label for="item-name">Nom</label>
-        <input id="item-name" ref="itemName" type="text" v-model.trim="itemForm.name" required autofocus>
+        <input id="item-name" ref="itemName" type="text" v-model.trim="itemForm.name" :maxlength="agentArticle ? 255 : null" required autofocus>
       </div>
       <div class="editor-columns">
         <div class="input-group">
@@ -34,9 +34,9 @@
           <div class="category-picker">
             <select id="item-category" v-model="itemForm.category_id" required>
               <option disabled :value="null">Choisir une catégorie</option>
-              <option v-for="cat in categoryList" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
+              <option v-for="cat in (agentArticle ? agentArticle.categories : categoryList)" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
             </select>
-            <button type="button" class="btn back-btn icon-button" aria-label="Créer une catégorie" title="Créer une catégorie"
+            <button v-if="!agentArticle" type="button" class="btn back-btn icon-button" aria-label="Créer une catégorie" title="Créer une catégorie"
               @click="closeCategoryForm(); showCategoryForm = true"><ui-icon name="plus"></ui-icon></button>
           </div>
         </div>
@@ -94,14 +94,15 @@
 
       <details class="editor-options">
         <summary>Description et statut</summary>
-        <div class="input-group"><label for="item-description">Description</label><textarea id="item-description" v-model="itemForm.description"></textarea></div>
+        <div class="input-group"><label for="item-description">Description</label><textarea id="item-description" v-model="itemForm.description" :maxlength="agentArticle ? 4000 : null"></textarea></div>
         <label><input type="checkbox" v-model="itemForm.owned"> Je possède déjà cet article</label>
       </details>
     </fieldset>
     <p v-if="itemSaveError" class="error-text" role="alert">{{ itemSaveError }}</p>
     <p v-if="itemSavedNotice && !itemSaveError" class="hint" role="status">{{ itemSavedNotice }}</p>
     <div class="modal-buttons editor-footer">
-      <button type="submit" class="btn btn-primary" :disabled="itemSaving || imageLoading">{{ itemSaving ? 'Enregistrement…' : editingItem ? 'Enregistrer' : 'Ajouter' }}</button>
+      <button type="submit" class="btn btn-primary" :disabled="itemSaving || imageLoading">{{ itemSaving ? 'Enregistrement…' : agentArticle ? 'Enregistrer dans le brouillon' : editingItem ? 'Enregistrer' : 'Ajouter' }}</button>
+      <button v-if="agentArticle" type="button" class="btn back-btn agent-remove" :disabled="itemSaving" @click="removeAgentArticle">Retirer du brouillon</button>
       <button v-if="!editingItem" type="submit" value="continue" class="btn back-btn" :disabled="itemSaving || imageLoading">Ajouter et continuer</button>
     </div>
   </form>
@@ -117,9 +118,17 @@
       <span v-if="selectedItem.price != null && selectedItem.price !== ''" class="item-price-badge">{{ formatPrice(selectedItem.price) }}</span>
     </div>
     <p v-if="selectedItem.owned" class="hint">Déjà possédé</p>
+    <p v-if="agentArticle" class="hint">{{ agentArticle.before ? 'Modification proposée' : 'Nouvel article proposé' }}</p>
     <reservation-badge v-if="!isAdmin && !selectedItem.owned && guestView !== 'avoid'" :count="selectedItem.booking_count" :interested="selectedItem.user_interested"></reservation-badge>
     <p v-if="selectedItem.last_interest_date && !selectedItem.owned && guestView !== 'avoid'" class="item-date">Envie renouvelée le {{ formatDate(selectedItem.last_interest_date) }}</p>
     <p v-if="selectedItem.description" class="item-description">{{ selectedItem.description }}</p>
+    <details v-if="agentArticle?.before" class="editor-options">
+      <summary>Avant modification</summary>
+      <p>{{ agentArticle.before.name }}<template v-if="agentArticle.before.categoryName"> · {{ agentArticle.before.categoryName }}</template>
+        <template v-if="agentArticle.before.price != null"> · {{ formatPrice(agentArticle.before.price) }}</template></p>
+      <p v-if="agentArticle.before.description">{{ agentArticle.before.description }}</p>
+      <p v-if="agentArticle.before.owned" class="hint">Déjà possédé</p>
+    </details>
     <div v-if="selectedItem.link">
       <a :href="selectedItem.link" target="_blank" rel="noopener" class="item-link">Voir le produit</a>
     </div>
@@ -142,7 +151,8 @@
       <button v-if="publicView && !selectedItem.owned && guestView !== 'avoid'" type="button" class="btn back-btn btn-small" :disabled="isAdmin || reservationLoading || !!pendingInterests[selectedItem.id]" @click="toggleInterest(selectedItem)">
         {{ isAdmin ? 'Réserver' : selectedItem.user_interested ? 'Retirer ma réservation' : selectedItem.booking_count > 0 ? 'Réserver aussi' : 'Réserver' }}
       </button>
-      <template v-if="!publicView">
+      <button v-if="agentArticle" type="button" class="btn btn-primary" @click="editAgentArticle(agentArticle)"><ui-icon name="edit"></ui-icon> Modifier</button>
+      <template v-else-if="!publicView">
         <button type="button" class="btn btn-primary" @click="editItem(selectedItem)"><ui-icon name="edit"></ui-icon> Modifier</button>
         <button v-if="selectedItem.owned" type="button" class="btn back-btn" :disabled="!!pendingReactivations[selectedItem.id]"
           @click="reactivateItem(selectedItem)">J’en veux encore !</button>

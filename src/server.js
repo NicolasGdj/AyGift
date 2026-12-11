@@ -1,3 +1,4 @@
+import './load-env.js';
 import express from 'express';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { JWT_SECRET, SAS_JWT_SECRET, SAS_LOCAL_SETUP } from './middleware/auth.j
 import { createSasRoutes } from './routes/sas.js';
 import { resolveSuperAdminOtpSecret } from './otpSecretFile.js';
 import { demoOwner, seedDemoCatalog, seedSasDemo } from './demo/catalog.js';
+import { agentEnabled, attachAgentSocket, initializeAgent } from './routes/agent.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(directory, 'public');
@@ -21,6 +23,12 @@ const demo = process.env.NODE_ENV === 'development' && (
 const demoDir = path.resolve('./data/demo');
 const app = express();
 const port = process.env.PORT || 3000;
+function assertPrivatePath(target) {
+  const relative = path.relative(publicDir, target);
+  if (!relative || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
+    throw new Error('AyGift databases must be outside the public directory.');
+  }
+}
 const noStore = (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
@@ -50,13 +58,25 @@ function renderCatalogDirectory(accounts) {
 }
 
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+  });
+  next();
+});
 app.get('/vendor/vue.js', (_req, res) => {
   res.sendFile(fileURLToPath(import.meta.resolve('vue/dist/vue.global.prod.js')));
 });
 
 async function configureStandalone() {
   if (demo) await mkdir(demoDir, { recursive: true });
-  const catalog = await openCatalog(demo ? path.join(demoDir, 'catalog.sqlite') : process.env.DATABASE_PATH || './database.sqlite');
+  const dbPath = demo ? path.join(demoDir, 'catalog.sqlite') : process.env.DATABASE_PATH || './database.sqlite';
+  assertPrivatePath(path.resolve(dbPath));
+  assertPrivatePath(path.resolve(path.dirname(dbPath), 'agent-usage.sqlite'));
+  const catalog = await openCatalog(dbPath);
+  await initializeAgent(path.resolve(path.dirname(dbPath), 'agent-usage.sqlite'));
   catalog.owner = process.env.OWNER || (demo ? demoOwner : 'Owner');
   catalog.images = {
     directory: demo ? path.join(demoDir, 'uploads') : path.join(publicDir, 'images', 'uploads'),
@@ -80,24 +100,14 @@ async function configureSas() {
     throw new Error('SAS requires its own SAS_JWT_SECRET (32 bytes or more) and a Base32 SuperAdmin secret in SAS_ADMIN_TOTP_SECRET or .2fa-secret.json.');
   }
   const dataDir = demo ? path.join(demoDir, 'sas') : path.resolve(process.env.SAS_DATA_DIR || './data/sas');
-  const fromPublic = path.relative(publicDir, dataDir);
-  if (!fromPublic || (!fromPublic.startsWith(`..${path.sep}`) && fromPublic !== '..' && !path.isAbsolute(fromPublic))) {
-    throw new Error('SAS_DATA_DIR must be outside the public directory.');
-  }
+  assertPrivatePath(dataDir);
   const sas = await openSas(dataDir);
+  await initializeAgent(path.join(dataDir, 'agent-usage.sqlite'), id => sas.Account.findByPk(id));
   if (demo) await seedSasDemo(sas);
   const routes = createSasRoutes(sas, adminSecret);
   const homeTemplate = await readFile(path.join(viewsDir, 'sas-home.html'), 'utf8');
   if (process.env.SAS_TRUST_PROXY) app.set('trust proxy', process.env.SAS_TRUST_PROXY);
 
-  app.use((_req, res, next) => {
-    res.set({
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
-    });
-    next();
-  });
   app.get('/', noStore, async (_req, res, next) => {
     try {
       const accounts = await sas.Account.findAll({
@@ -168,10 +178,15 @@ try {
   const server = app.listen(port, demo ? '127.0.0.1' : undefined, () => {
     const address = server.address();
     console.log(`AyGift (${mode}) listening on port ${typeof address === 'string' ? address : address.port}`);
+    console.log(agentEnabled ? 'Agent IA activé.' : 'Agent IA désactivé (OPEN_AI non renseignée).');
+    if (agentEnabled && process.env.NODE_ENV === 'development') {
+      console.log('[AyGift Agent] Les échanges OpenAI des demandes locales seront affichés dans ce terminal.');
+    }
     if (demo && typeof address !== 'string') {
       console.log(`Démo locale http://127.0.0.1:${address.port}${mode === 'sas' ? '/demo' : '/'}`);
     }
   });
+  attachAgentSocket(server);
 } catch (error) {
   console.error('Unable to start AyGift:', error.message);
   process.exitCode = 1;

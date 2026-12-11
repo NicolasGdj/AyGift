@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import speakeasy from 'speakeasy';
 import { openDatabase } from '../dao/db.js';
@@ -19,7 +19,7 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 async function startServer(t, config, cwd = source) {
   const child = spawn(process.execPath, [path.join(source, 'server.js')], {
     cwd,
-    env: { ...process.env, APP_MODE: '', NODE_ENV: 'development', PORT: '0', ...config },
+    env: { ...process.env, APP_MODE: '', NODE_ENV: 'development', PORT: '0', OPEN_AI: '', ...config },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   let output = '';
@@ -55,6 +55,129 @@ async function startServer(t, config, cwd = source) {
 
 const otp = (secret, time = Math.floor(Date.now() / 1000)) =>
   speakeasy.totp({ secret, encoding: 'base32', time });
+
+test('Agent proposals require approval and each request starts a new conversation', { timeout: 20000 }, async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'aygift-agent-test-'));
+  const fixture = path.join(folder, 'provider.mjs');
+  const prompt = await readFile(new URL('../agent/prompt.txt', import.meta.url), 'utf8');
+  await writeFile(fixture, `
+    const fetchImpl = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => {
+      if (url === 'https://example.com/agent-test-image.png') {
+        return new Response(Buffer.from('${png}', 'base64'), { headers: { 'Content-Type': 'image/png' } });
+      }
+      if (url !== 'https://api.openai.com/v1/responses') return fetchImpl(url, opts);
+      const { input, store, instructions, model } = JSON.parse(opts.body);
+      const message = input.find(entry => entry.role === 'user')?.content;
+      if (store !== false || input.filter(entry => entry.role === 'user').length !== 1) return new Response(null, { status: 400 });
+      if (instructions !== ${JSON.stringify(prompt)}) return new Response(null, { status: 400 });
+      if (model !== 'gpt-6-luna') return new Response(null, { status: 400 });
+      if (message.startsWith('Prépare un cadeau') && input.length === 2) {
+        return Response.json({status: 'completed', output: [
+          { type: 'web_search_call', status: 'completed', results: [
+            { type: 'image_result', source_website_url: 'https://example.com/image-source', caption: 'Image' },
+            { type: 'text_result', snippet: 'large result '.repeat(20000) }
+          ] },
+          { type: 'web_search_call', status: 'failed', results: null },
+          {
+          type: 'function_call', name: 'propose_actions', call_id: 'call_draft',
+          arguments: JSON.stringify({ actions: [
+            { type: 'create_category', name: 'Livres', description: null, ref: 'new:books' },
+            { type: 'create_item', name: 'Roman', category: 'new:books', description: 'Un livre sur le café', price: 12, image: null, link: 'https://example.com/roman', owned: false }
+          ] })
+        }]});
+      }
+      if (message.startsWith('Prépare un cadeau')) return new Response(null, { status: 503 });
+      if (message === 'Et maintenant') {
+        if (input.length === 2) return Response.json({ status: 'completed', output: [{
+          type: 'function_call', name: 'search_catalog', call_id: 'call_search',
+          arguments: JSON.stringify({ query: 'cafe', category_id: null, price_min: 0, price_max: 20, owned: false, sort: 'price_asc', offset: 0 })
+        }] });
+        const { items } = JSON.parse(input.at(-1).output);
+        if (items.length !== 1 || items[0].name !== 'Roman' || items[0].price !== 15) return new Response(null, { status: 400 });
+      }
+      return Response.json({status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'À vous de vérifier.' }] }]});
+    };
+  `);
+  const environment = { DATABASE_PATH: path.join(folder, 'catalog.sqlite'), OPEN_AI: '', OPEN_AI_MODEL: '',
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + pathToFileURL(fixture).href].filter(Boolean).join(' ') };
+  const disabled = await startServer(t, environment);
+  assert.equal((await disabled('/api/agent/session', { method: 'POST' })).status, 404);
+  const request = await startServer(t, { ...environment, OPEN_AI: 'test-key' });
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  assert.equal((await request('/api/agent/session', { method: 'POST' })).status, 401);
+  const { data: { token } } = await request('/api/auth/login', { method: 'POST', body: { password: '000000' } });
+  const { data: { id } } = await request('/api/agent/session', { method: 'POST', token });
+  const endpoint = '/api/agent/' + id;
+  const turn = message => request(endpoint + '/turn', { method: 'POST', token, body: { message } });
+  assert.equal((await turn('Ne pas envoyer test-key')).status, 400);
+  const read = async () => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const { data } = await request(endpoint, { token });
+      if (data.phase === 'idle') return data;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    throw new Error('Agent request did not complete');
+  };
+  assert.equal((await turn('Prépare un cadeau')).status, 202);
+  const proposal = await read();
+  assert.equal(proposal.reply.text, null);
+  assert(proposal.reply.sources.some(([url]) => url === 'https://example.com/roman'));
+  assert.equal((await turn('Demande concurrente')).status, 409);
+  assert.equal(proposal.actions.length, 2);
+  assert.equal(proposal.previews[1].after.price, 12);
+  assert.equal(proposal.previews[1].after.link, 'https://example.com/roman');
+  assert.deepEqual((await request('/api/categories')).data, []);
+  const withPhoto = await request(endpoint + '/draft', { method: 'PATCH', token, body: {
+    revision: proposal.revision, actions: proposal.actions, imageIndex: 1, imageData: png
+  } });
+  assert.equal(withPhoto.status, 200);
+  const photo = endpoint + '/images/' + encodeURIComponent(withPhoto.data.actions[1].image);
+  assert.equal((await request(photo)).status, 401);
+  assert.equal((await request(photo, { token })).headers.get('content-type'), 'image/png');
+  const rejected = await request(endpoint + '/reject', { method: 'POST', token, body: { revision: withPhoto.data.revision } });
+  assert.equal((await request(photo, { token })).status, 404);
+  assert.deepEqual(rejected.data.actions, []);
+  assert.equal(rejected.data.message, '');
+  assert.equal(rejected.data.reply, null);
+  assert.deepEqual((await request('/api/items')).data, []);
+  assert.equal((await request(endpoint + '/draft', { method: 'PATCH', token, body: {
+    revision: rejected.data.revision, actions: proposal.actions
+  } })).status, 409);
+  await new Promise(resolve => setTimeout(resolve, 2000));
+  const { data: { token: otherToken } } = await request('/api/auth/login', { method: 'POST', body: { password: '000000' } });
+  assert.notEqual(otherToken, token);
+  assert.equal((await request(endpoint, { token: otherToken })).status, 404);
+  assert.equal((await turn('Prépare un cadeau différent')).status, 202);
+  const secondProposal = await read();
+  const edited = await request(endpoint + '/draft', { method: 'PATCH', token, body: {
+    revision: secondProposal.revision, actions: [secondProposal.actions[0], { ...secondProposal.actions[1], price: 15 }]
+  } });
+  assert.equal(edited.status, 200);
+  const approve = revision => request(endpoint + '/approve', { method: 'POST', token, body: { revision } });
+  assert.equal((await approve(proposal.revision)).status, 409);
+  const approved = await approve(edited.data.revision);
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.message, '');
+  assert.equal(approved.data.reply, null);
+  assert.equal((await request('/api/items')).data[0].price, 15);
+  assert.equal((await approve(edited.data.revision)).status, 409);
+  await new Promise(resolve => setTimeout(resolve, 2000));
+  assert.equal((await turn('Et maintenant')).status, 202);
+  const answer = await read();
+  assert.equal(answer.reply.text, 'À vous de vérifier.');
+  assert.equal(answer.actions.length, 0);
+  const dismissed = await request(endpoint + '/reject', { method: 'POST', token, body: { revision: answer.revision } });
+  assert.equal(dismissed.data.message, '');
+  assert.equal(dismissed.data.reply, null);
+  const image = 'https://example.com/agent-test-image.png';
+  const [bookCategory] = (await request('/api/categories')).data;
+  const remotePhoto = await request('/api/items', { method: 'POST', token, body: {
+    name: 'Image distante', category_id: bookCategory.id, image
+  } });
+  assert.equal(remotePhoto.status, 201);
+  assert.equal(remotePhoto.data.image, image);
+});
 
 test('development initializes a complete demo and preserves edits when restarted', { timeout: 20000 }, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'aygift-demo-test-'));

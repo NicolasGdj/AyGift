@@ -44,7 +44,13 @@ Open `http://localhost:3000/admin` and enter `000000`. This setup code works on 
 
 ## Configuration
 
-Pass these settings as environment variables to the application or container. Relative data paths resolve from the working directory.
+For local use, add settings to `.env` at the repository root. AyGift reads it at startup, including when launched from `src`. Environment variables already set on the process take precedence. Restart AyGift after editing `.env`.
+
+Set `OPEN_AI` in `.env` to enable the Agent. For containers, pass settings as environment variables. Relative data paths resolve from the working directory.
+
+The `npm run dev` terminal shows request and response details for requests made directly from localhost. Sensitive values and encrypted reasoning are masked. Other requests log usage and status without their payloads.
+
+The Agent accepts 100 requests per catalog per UTC day and 300 per server per UTC day. Store the generated `agent-usage.sqlite` with the Standalone database directory or the SAS data directory to retain quotas across restarts. These limits apply to AyGift's own API usage.
 
 ### General and Standalone
 
@@ -54,7 +60,9 @@ Pass these settings as environment variables to the application or container. Re
 | `PORT` | `3000` | HTTP port. |
 | `OWNER` | `Owner` | Default display name for the Standalone owner. |
 | `DATABASE_PATH` | `./database.sqlite` | Path to the Standalone SQLite database. Point this to your existing database when upgrading. |
-| `JWT_SECRET` | Built-in development value | Standalone session signing key. Set a random secret for a public deployment. |
+| `JWT_SECRET` | Generated for each launch | Standalone session signing key. Use a random secret of at least 32 bytes to preserve sessions across restarts. |
+| `OPEN_AI` | Unset | Server-side OpenAI API key. Enables the Agent for catalog administrators in both modes. |
+| `OPEN_AI_MODEL` | `gpt-6-luna` | Optional Responses API model override. Use a model with function calling and Web search support. |
 
 ### SAS
 

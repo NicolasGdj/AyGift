@@ -7,6 +7,7 @@ import {
   rouletteSpeeds, rouletteStyles
 } from '../public/js/settings.js';
 import { styleOptions } from '../public/js/themes.js';
+import { agentEnabled } from './agent.js';
 
 const router = express.Router();
 const validIds = (ids) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id > 0);
@@ -84,7 +85,7 @@ router.get('/', async (req, res, next) => {
 router.get('/admin', authenticateToken, async (req, res, next) => {
   if (req.user.role !== 'admin') return res.sendStatus(403);
   try {
-    res.set('Cache-Control', 'no-store').json({ owner: req.catalog.owner, settings: await readSiteSettings(req.catalog.SiteSettings) });
+    res.set('Cache-Control', 'no-store').json({ owner: req.catalog.owner, agentEnabled, settings: await readSiteSettings(req.catalog.SiteSettings) });
   } catch (error) {
     next(error);
   }
