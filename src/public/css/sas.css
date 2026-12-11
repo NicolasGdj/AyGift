@@ -8,22 +8,31 @@
 .sas-account-category { max-width: 100%; }
 .sas-account-category select { max-width: 13rem; }
 .sas-category-form { display: grid; gap: 1rem; }
+.sas-account-groups { display: grid; gap: 1rem; }
+.sas-account-groups h3 { margin-bottom: .35rem; }
+.sas-order-controls { display: inline-flex; gap: .25rem; }
+.sas-description-form { flex: 1 0 100%; }
 .sas-credentials-form fieldset { display: grid; gap: 1rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .sas-credentials-form legend { margin-bottom: 1rem; font-weight: 700; }
 .sas-otp-setup img { max-width: 100%; height: auto; }
 .sas-home-brand { color: inherit; text-decoration: none; }
 .sas-directory { display: grid; gap: clamp(1.5rem, 4vw, 2.5rem); padding-block: clamp(2rem, 6vw, 4rem); }
 .sas-catalog-group { display: grid; gap: 1rem; }
-.sas-catalog-group + .sas-catalog-group { padding-top: clamp(1.5rem, 4vw, 2.5rem); border-top: 1px solid var(--line); }
+.sas-catalog-group[data-divider] { padding-top: clamp(1.5rem, 4vw, 2.5rem); border-top: 1px solid var(--line); }
+.sas-group-header { display: grid; justify-items: center; gap: .4rem; text-align: center; }
+.sas-group-description { max-width: 60ch; color: var(--muted); }
+.sas-directory :is(h1, h2), .sas-group-description { overflow-wrap: anywhere; }
 .sas-catalog-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  display: flex; flex-wrap: wrap; justify-content: center;
   gap: var(--space); margin: 0; padding: 0; list-style: none;
 }
+.sas-catalog-grid > li { flex: 0 1 17rem; min-width: 0; }
 .sas-catalog-card {
-  display: grid; align-content: space-between; gap: 1.25rem; height: 100%; min-height: 7rem;
+  display: grid; place-content: center; gap: .5rem; height: 100%; min-height: 7rem; text-align: center;
   padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface); color: var(--text); text-decoration: none; overflow-wrap: anywhere;
 }
 .sas-catalog-card:is(:hover, :focus-visible) { border-color: var(--accent); background: var(--tint); }
 .sas-catalog-card strong { font-size: 1.25rem; }
 .sas-catalog-card span { color: var(--muted); font-size: .9rem; }
+.sas-group-description, .sas-catalog-card span { white-space: pre-line; }

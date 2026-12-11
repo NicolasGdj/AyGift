@@ -1,6 +1,5 @@
 import express from 'express';
 import { createHash, randomBytes } from 'node:crypto';
-import { Server } from 'socket.io';
 import { authenticateToken, verifyToken } from '../middleware/auth.js';
 import { isDirectLocalRequest } from '../middleware/localRequest.js';
 import { applyActions, prepareDraft } from '../agent/draft.js';
@@ -43,7 +42,7 @@ async function remainsAuthorized(session, token) {
 function expire(id) {
   sessions.get(id)?.controller?.abort();
   sessions.delete(id);
-  io?.in(id).disconnectSockets(true);
+  io?.in(id).disconnectSockets();
 }
 
 export function expireCatalogAgentSessions(tenantId) {
@@ -66,15 +65,9 @@ function sweep() {
   }
 }
 
-export function attachAgentSocket(server) {
+export function attachAgentSocket(socketServer, server) {
   if (!agentEnabled) return;
-  io = new Server(server, {
-    maxHttpBufferSize: 4096,
-    allowRequest: (req, done) => {
-      const site = req.headers['sec-fetch-site'];
-      done(null, !site || site === 'same-origin');
-    }
-  });
+  io = socketServer.of('/');
   io.use(async (socket, next) => {
     sweep();
     const id = socket.handshake.auth?.session;
@@ -94,7 +87,7 @@ export function attachAgentSocket(server) {
   io.on('connection', socket => {
     const id = socket.data.session;
     const session = sessions.get(id);
-    if (!session) return socket.disconnect(true);
+    if (!session) return socket.disconnect();
     socket.join(id);
     socket.emit('agent:state', view(session));
   });
@@ -220,7 +213,8 @@ router.post('/:id/turn', express.json({ limit: '24kb' }), async (req, res) => {
       update(session, { status, steps: [...session.steps.slice(1 - maxActivityEntries), status] });
     }
   };
-  runAgent({ key, model, message, catalog: req.catalog, signal: controller.signal, progress,
+  const { Category, Item, SiteSettings } = req.catalog;
+  runAgent({ key, model, message, catalog: { Category, Item, SiteSettings }, signal: controller.signal, progress,
     redact: session.redact, allowTrace: isDirectLocalRequest(req) })
     .then(async ({ actions, previews, ...reply }) => {
       controller.signal.throwIfAborted();

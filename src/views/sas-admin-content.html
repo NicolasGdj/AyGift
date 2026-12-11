@@ -19,36 +19,70 @@
           <h2>Comptes</h2>
           <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="logout">Se déconnecter</button>
         </div>
+        <details class="panel appearance-details sas-admin-options">
+          <summary>Page d’accueil</summary>
+          <form class="sas-category-form" method="post" @submit.prevent="saveDirectory">
+            <label class="input-group" for="directory-title">Titre principal
+              <input id="directory-title" v-model.trim="directoryTitle" maxlength="80" required>
+            </label>
+            <div class="welcome-actions">
+              <button type="submit" class="btn btn-primary" :disabled="busy">Enregistrer le titre</button>
+              <a class="btn back-btn" href="/">Voir la page publique</a>
+            </div>
+          </form>
+        </details>
         <p v-if="accountsLoaded && !accounts.length">Aucun compte créé.</p>
-        <button v-if="!accountsLoaded" type="button" class="btn back-btn" :disabled="busy" @click="run(loadAccounts)">
+        <button v-if="!accountsLoaded" type="button" class="btn back-btn" :disabled="busy" @click="run(loadAdmin)">
           Actualiser les comptes
         </button>
-        <ul v-if="accounts.length" class="sas-account-list">
-          <li v-for="account in accounts" :key="account.slug">
-            <div class="sas-account-info">
-              <strong>{{ account.name }}</strong>
-              <a :href="'/' + account.slug">/{{ account.slug }}</a>
-              <span class="hint">{{ [account.hasPassword ? 'Mot de passe' : '', account.hasOtp ? 'OTP' : ''].filter(Boolean).join(' · ') }}</span>
-            </div>
-            <div class="welcome-actions">
-              <div v-if="categories.length" class="sas-account-category">
-                <label class="sr-only" :for="'category-' + account.slug">Catégorie de {{ account.name }}</label>
-                <select :id="'category-' + account.slug" :value="account.categoryId ?? ''" :disabled="busy"
-                  @change="assignCategory(account, $event)">
-                  <option value="">Sans catégorie</option>
-                  <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
-                </select>
-              </div>
-              <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="openCatalog(account)">Gérer la liste</button>
-              <details class="action-menu" @keydown.esc.stop="$event.currentTarget.open = false">
-                <summary class="btn back-btn icon-button" :aria-label="'Autres actions pour ' + account.name">•••</summary>
-                <div class="action-menu-items">
-                  <button type="button" :disabled="busy" @click="$event.currentTarget.closest('details').open = false; selectPasswordReset(account)">Réinitialiser le mot de passe</button>
+        <div v-if="accountGroups.length" class="sas-account-groups">
+          <section v-for="group in accountGroups" :key="group.id ?? 'unassigned'">
+            <h3 v-if="categories.length">{{ group.name }}</h3>
+            <ul class="sas-account-list">
+              <li v-for="(account, index) in group.accounts" :key="account.slug">
+                <div class="sas-account-info">
+                  <strong>{{ account.name }}</strong>
+                  <p v-if="account.description" class="hint">{{ account.description }}</p>
+                  <a :href="'/' + account.slug" :aria-label="'Ouvrir le catalogue de ' + account.name">Voir le catalogue</a>
+                  <span class="hint">{{ [account.hasPassword ? 'Mot de passe' : '', account.hasOtp ? 'OTP' : ''].filter(Boolean).join(' · ') }}</span>
                 </div>
-              </details>
-            </div>
-          </li>
-        </ul>
+                <div class="welcome-actions">
+                  <div v-if="group.accounts.length > 1" class="sas-order-controls">
+                    <button type="button" class="btn back-btn icon-button" :aria-label="'Monter ' + account.name"
+                      :disabled="busy || index === 0" @click="moveEntry('/accounts/' + account.slug, -1)">↑</button>
+                    <button type="button" class="btn back-btn icon-button" :aria-label="'Descendre ' + account.name"
+                      :disabled="busy || index === group.accounts.length - 1" @click="moveEntry('/accounts/' + account.slug, 1)">↓</button>
+                  </div>
+                  <div v-if="categories.length" class="sas-account-category">
+                    <label class="sr-only" :for="'category-' + account.slug">Catégorie de {{ account.name }}</label>
+                    <select :id="'category-' + account.slug" :value="account.categoryId ?? ''" :disabled="busy"
+                      @change="assignCategory(account, $event)">
+                      <option value="">Sans catégorie</option>
+                      <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
+                    </select>
+                  </div>
+                  <button type="button" class="btn btn-small back-btn" :disabled="busy" @click="openCatalog(account)">Gérer la liste</button>
+                  <details class="action-menu" @keydown.esc.stop="$event.currentTarget.open = false">
+                    <summary class="btn back-btn icon-button" :aria-label="'Autres actions pour ' + account.name">•••</summary>
+                    <div class="action-menu-items">
+                      <button type="button" :disabled="busy" @click="$event.currentTarget.closest('details').open = false; selectDescription(account)">Modifier la description</button>
+                      <button type="button" :disabled="busy" @click="$event.currentTarget.closest('details').open = false; selectPasswordReset(account)">Réinitialiser le mot de passe</button>
+                    </div>
+                  </details>
+                </div>
+                <form v-if="editingAccount?.slug === account.slug" class="sas-category-form sas-description-form" method="post" @submit.prevent="saveDescription">
+                  <label class="input-group" for="edit-account-description">Description publique de {{ account.name }}
+                    <textarea id="edit-account-description" v-model.trim="accountDescription" maxlength="500" rows="3"></textarea>
+                  </label>
+                  <div class="welcome-actions">
+                    <button type="submit" class="btn btn-primary" :disabled="busy">Enregistrer la description</button>
+                    <button type="button" class="btn back-btn" :disabled="busy" @click="selectDescription(null)">Annuler</button>
+                  </div>
+                </form>
+              </li>
+            </ul>
+          </section>
+        </div>
 
         <form v-if="resetAccount" :key="resetAccount.slug" class="welcome-copy sas-account-form" method="post" @submit.prevent="resetPassword">
           <h2>Réinitialiser le mot de passe de {{ resetAccount.name }}</h2>
@@ -90,6 +124,9 @@
               <label for="account-name">Nom affiché</label>
               <input id="account-name" v-model.trim="name" maxlength="80" required>
             </div>
+            <label class="input-group" for="account-description">Description publique (facultative)
+              <textarea id="account-description" v-model.trim="description" maxlength="500" rows="2"></textarea>
+            </label>
             <div class="input-group">
               <label for="account-slug">Adresse de la page</label>
               <input id="account-slug" v-model.trim="slug" placeholder="kevin" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -121,13 +158,21 @@
         <details class="panel appearance-details sas-admin-options">
           <summary>Catégories</summary>
           <ul v-if="categories.length" class="sas-account-list">
-            <li v-for="category in categories" :key="category.id">
+            <li v-for="(category, index) in categories" :key="category.id">
               <span class="sas-account-info">
                 <strong>{{ category.name }}</strong>
                 <span class="hint">{{ category.displayName || 'Sans titre public' }}</span>
               </span>
-              <button type="button" class="btn btn-small back-btn" :disabled="busy"
-                :aria-label="'Modifier la catégorie ' + category.name" @click="selectCategory(category)">Modifier</button>
+              <div class="welcome-actions">
+                <div v-if="categories.length > 1" class="sas-order-controls">
+                  <button type="button" class="btn back-btn icon-button" :aria-label="'Monter la catégorie ' + category.name"
+                    :disabled="busy || index === 0" @click="moveEntry('/categories/' + category.id, -1)">↑</button>
+                  <button type="button" class="btn back-btn icon-button" :aria-label="'Descendre la catégorie ' + category.name"
+                    :disabled="busy || index === categories.length - 1" @click="moveEntry('/categories/' + category.id, 1)">↓</button>
+                </div>
+                <button type="button" class="btn btn-small back-btn" :disabled="busy"
+                  :aria-label="'Modifier la catégorie ' + category.name" @click="selectCategory(category)">Modifier</button>
+              </div>
             </li>
           </ul>
           <form class="sas-category-form" method="post" @submit.prevent="saveCategory">
@@ -138,9 +183,12 @@
             </div>
             <div class="input-group">
               <label for="category-display-name">Titre public (facultatif)</label>
-              <input id="category-display-name" v-model.trim="categoryDisplayName" maxlength="60" aria-describedby="category-display-help">
-              <p id="category-display-help" class="hint">Laissez ce champ vide pour séparer les cartes sans afficher de titre.</p>
+              <input id="category-display-name" v-model.trim="categoryDisplayName" maxlength="60">
             </div>
+            <label class="input-group" for="category-description">Description publique (facultative)
+              <textarea id="category-description" v-model.trim="categoryDescription" maxlength="500" rows="3"></textarea>
+            </label>
+            <label><input type="checkbox" v-model="categoryDivider"> Afficher un séparateur avant cette catégorie</label>
             <div class="welcome-actions">
               <button type="submit" class="btn btn-primary" :disabled="busy">{{ editingCategory ? 'Enregistrer la catégorie' : 'Créer la catégorie' }}</button>
               <button v-if="editingCategory" type="button" class="btn back-btn" :disabled="busy" @click="selectCategory(null)">Annuler</button>

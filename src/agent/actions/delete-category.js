@@ -3,19 +3,14 @@ import { id } from './schema.js';
 export default {
   type: 'delete_category',
   properties: { id },
-  requiresReservations: true,
 
   preview(action, draft) {
     const key = String(action.id);
     const before = draft.findCategory(key);
     const affected = [...draft.items.values()].filter(item => String(item.category_id) === key);
-    let reservations = 0;
-    for (const item of affected) {
-      reservations += draft.reservations.get(item.id) || 0;
-      draft.items.delete(item.id);
-    }
+    for (const item of affected) draft.items.delete(item.id);
     draft.categories.delete(key);
-    return { before, affected, reservations };
+    return { before, affected };
   },
 
   async apply(action, _preview, { catalog, options, obsoleteImages }) {

@@ -18,6 +18,7 @@ import { profileMethods } from './methods/profile.js';
 import { cropGeometry, imageMethods } from './methods/images.js';
 import { rouletteDisplay, rouletteMethods } from './methods/roulette.js';
 import { isSasCatalog } from './catalog-api.js';
+import { bookingLiveMethods } from './methods/booking-live.js';
 import { pageMethods, pageTemplates, pageViews, profileBlockTypes } from './methods/pages.js';
 import { reorderList } from './reorder-list.js';
 import { articlePicker } from './article-picker.js';
@@ -97,6 +98,9 @@ createApp({
       reservationError: false,
       reservationRequest: 0,
       pendingInterests: {},
+      bookingSocket: null,
+      bookingUpdates: markRaw(new Set()),
+      bookingRefreshing: false,
       pendingReactivations: {},
       searchQuery: '',
       priceMin: '',
@@ -168,6 +172,7 @@ createApp({
     imageFrameRatio() { return this.imageSource ? cropGeometry(this.imageSource, this, this.imageZoom).ratio : 1; },
     isDraftPreview() { return this.isAdmin && this.adminView === 'preview'; },
     publicView() { return !this.isAdmin || this.isDraftPreview; },
+    liveGuestToken() { return this.isAdmin ? '' : this.guestToken; },
     guestSettings() { return this.isDraftPreview ? this.draft : this.settings; },
     previewTheme() { return this.isDraftPreview ? this.themeStyles(this.draft.colors, this.draft.appearance) : null; },
     editablePageSections() { return this.adminView === 'avoid' ? this.draft.avoidGroups : this.draft.profileCategories; },
@@ -251,10 +256,12 @@ createApp({
     settingsDirty() { return JSON.stringify(this.settings) !== JSON.stringify(this.draft); }
   },
   watch: {
+    liveGuestToken(token) { this.connectBookingSocket(token); },
     filterKey() { if (!this.showWelcome) this.queueCatalog(); },
     'rouletteConfig.unreservedOnly'() { if (this.isRouletteDemo) this.showRouletteDemo(); }
   },
-  methods: { ...authMethods, ...dataMethods, ...itemMethods, ...uiMethods, ...bulkMethods, ...settingsMethods, ...imageMethods, ...rouletteMethods, ...profileMethods, ...pageMethods },
+  methods: { ...authMethods, ...dataMethods, ...itemMethods, ...bookingLiveMethods, ...uiMethods, ...bulkMethods, ...settingsMethods, ...imageMethods, ...rouletteMethods, ...profileMethods, ...pageMethods },
+  beforeUnmount() { this.disconnectBookingSocket(); },
   async mounted() {
     try {
       await this.loadSettings();

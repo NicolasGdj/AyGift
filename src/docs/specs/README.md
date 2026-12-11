@@ -20,6 +20,7 @@ These documents define AyGift’s expected behavior and serve as the reference f
 | [Guest catalog](guest-catalog.md) | Cards, item details, Top picks, recent wishes, and categories |
 | [Search and filters](search-and-filters.md) | Search, sorting, budget, and dual-handle price control |
 | [Reservations](reservations.md) | Creating, withdrawing, and managing reservations |
+| [Live reservation updates](live-reservations.md) | Guest-only notifications and catalog isolation |
 | [Catalog management](catalog-management.md) | Item creation, editing, reordering, and ownership status |
 | [Photos](photos.md) | Image upload, cropping, and mystery item illustration |
 | [JSON import](json-import.md) | Copyable template, supported fields, and import results |
@@ -28,6 +29,7 @@ These documents define AyGift’s expected behavior and serve as the reference f
 | [Roulette](roulette.md) | Gift draws, dedicated settings, and preview before publication |
 | [Appearance and mobile experience](appearance.md) | Themes, layout, monogram, and motion |
 | [Modes, access, and data](modes-and-access.md) | Standalone, SAS, credentials, and compatibility |
+| [SAS catalog directory](sas-directory.md) | Public title, descriptions, grouping, and display order |
 | [Standalone catalog import](standalone-import.md) | Importing a Standalone backup as a new SAS account |
 | [Production architecture and security](production-and-security.md) | Application structure, session isolation, safe browser responses, and deployment checks |
 | [Search engine exclusion](search-engine-exclusion.md) | Site-wide crawling and indexing directives |

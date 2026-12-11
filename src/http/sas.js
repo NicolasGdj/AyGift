@@ -2,7 +2,7 @@ import express from 'express';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import apiRouter from '../api.js';
-import { openSas } from '../dao/sas.js';
+import { accountCategoryOrder, defaultDirectoryTitle, directoryAccountOrder, openSas } from '../dao/sas.js';
 import { JWT_SECRET, SAS_JWT_SECRET, SAS_LOCAL_SETUP } from '../middleware/auth.js';
 import { createSasRoutes } from '../routes/sas.js';
 import { resolveSuperAdminOtpSecret } from '../otpSecretFile.js';
@@ -28,13 +28,16 @@ export async function configureSas(app, { demo }) {
 
   app.get('/', noStore, async (_req, res, next) => {
     try {
-      const accounts = await sas.Account.findAll({
-        attributes: ['name', 'slug', 'categoryId'],
-        include: { association: 'category', attributes: ['displayName'] },
-        order: [['category', 'nameKey', 'ASC'], ['name', 'ASC'], ['slug', 'ASC']],
-        raw: true, nest: true
-      });
-      res.type('html').send(homeTemplate.replace('<!-- catalogs -->', () => renderCatalogDirectory(accounts)));
+      const [settings, accounts] = await Promise.all([
+        sas.DirectorySettings.findByPk(1),
+        sas.Account.findAll({
+          attributes: ['name', 'slug', 'categoryId', 'description'],
+          include: { association: 'category', attributes: ['displayName', 'description', 'divider'] },
+          order: [...accountCategoryOrder.map(order => ['category', ...order]), ...directoryAccountOrder],
+          raw: true, nest: true
+        })
+      ]);
+      res.type('html').send(renderCatalogDirectory(homeTemplate, settings?.title ?? defaultDirectoryTitle, accounts));
     } catch (error) {
       next(error);
     }
@@ -65,4 +68,5 @@ export async function configureSas(app, { demo }) {
     }
   }, tenant);
   app.use(sasNotFound);
+  return routes.lookupAccount;
 }

@@ -1,4 +1,4 @@
-import { col, fn, Transaction } from 'sequelize';
+import { Transaction } from 'sequelize';
 import { readSiteSettings } from '../dao/siteSettings.js';
 import { removeUnusedImage, storeItemImage } from '../routes/itemImages.js';
 import { resolveActions } from './action-registry.js';
@@ -8,18 +8,10 @@ import { sectionKeys, sectionVersion } from './page-content.js';
 async function loadDraftState(catalog, entries, { transaction, images }) {
   const options = { transaction, raw: true };
   const ordered = { ...options, order: [['id', 'ASC']] };
-  const needsReservations = entries.some(({ definition }) => definition.requiresReservations);
-  const [categories, items, settings, counts] = await Promise.all([
+  const [categories, items, settings] = await Promise.all([
     catalog.Category.findAll(ordered),
     catalog.Item.findAll(ordered),
-    readSiteSettings(catalog.SiteSettings, { transaction }),
-    needsReservations
-      ? catalog.ItemBook.findAll({
-        ...options,
-        attributes: ['item_id', [fn('COUNT', col('item_id')), 'count']],
-        group: ['item_id']
-      })
-      : []
+    readSiteSettings(catalog.SiteSettings, { transaction })
   ]);
   const categoryById = new Map(categories.map(category => [String(category.id), category]));
   const itemById = new Map(items.map(item => [item.id, item]));
@@ -32,7 +24,6 @@ async function loadDraftState(catalog, entries, { transaction, images }) {
       ? Object.fromEntries(Object.entries(sectionKeys).map(([page, key]) => [page, settings[key].map(sectionVersion)]))
       : {},
     images,
-    reservations: new Map(counts.map(row => [row.item_id, Number(row.count)])),
     findCategory(id) {
       const category = categoryById.get(id);
       if (!category) throw invalidDraft(`Catégorie introuvable (${id}).`);

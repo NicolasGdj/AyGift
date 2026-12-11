@@ -1,6 +1,8 @@
 import './load-env.js';
 import express from 'express';
+import { Server } from 'socket.io';
 import { SAS_LOCAL_SETUP } from './middleware/auth.js';
+import { attachBookingSocket } from './http/booking-socket.js';
 import { configureStandalone } from './http/standalone.js';
 import { configureSas } from './http/sas.js';
 import { errorResponse, mountAssets, securityHeaders } from './http/resources.js';
@@ -22,10 +24,11 @@ app.use(securityHeaders);
 
 try {
   await mountAssets(app);
+  let lookupTenant;
   if (mode === 'standalone') {
     await configureStandalone(app, { demo });
   } else if (mode === 'sas') {
-    await configureSas(app, { demo });
+    lookupTenant = await configureSas(app, { demo });
   } else {
     throw new Error('APP_MODE must be standalone or sas.');
   }
@@ -42,7 +45,15 @@ try {
       console.log(`Démo locale http://127.0.0.1:${address.port}${mode === 'sas' ? '/demo' : '/'}`);
     }
   });
-  attachAgentSocket(server);
+  const io = new Server(server, {
+    maxHttpBufferSize: 4096,
+    allowRequest: (req, done) => {
+      const site = req.headers['sec-fetch-site'];
+      done(null, !site || site === 'same-origin');
+    }
+  });
+  attachBookingSocket(io, lookupTenant);
+  attachAgentSocket(io, server);
 } catch (error) {
   console.error('Unable to start AyGift:', error.message);
   process.exitCode = 1;

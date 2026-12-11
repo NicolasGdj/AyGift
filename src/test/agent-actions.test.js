@@ -34,12 +34,12 @@ test('registered actions preview and apply an ordered draft in one transaction',
   await assert.rejects(prepareDraft(catalog, [{ type: 'delete_item', id: deleted.id, force: true }]), { status: 400 });
   await assert.rejects(prepareDraft(catalog, [{ type: 'set_page', key: 'welcome', enabled: true }]), { status: 400 });
   const proposed = [actions[1], actions[2], actions[0], ...actions.slice(3)];
-  const { actions: ordered, previews } = await prepareDraft(catalog, proposed);
+  const { actions: ordered, previews } = await prepareDraft({ Category, Item, SiteSettings }, proposed);
   assert.deepEqual(ordered, actions);
   assert.deepEqual(previews.map(preview => preview.type), actions.map(action => action.type));
   assert.equal(previews[3].before.categoryName, 'Books');
-  assert.equal(previews[4].reservations, 1);
-  assert.equal(previews[5].reservations, 1);
+  assert.equal(Object.hasOwn(previews[4], 'reservations'), false);
+  assert.equal(Object.hasOwn(previews[5], 'reservations'), false);
   assert.deepEqual(previews[5].affected.map(item => item.id), [affected.id]);
   assert.equal(await Category.count(), 1);
   assert.equal(await Item.count(), 3);

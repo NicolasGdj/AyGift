@@ -3,12 +3,11 @@ import { id } from './schema.js';
 export default {
   type: 'delete_item',
   properties: { id },
-  requiresReservations: true,
 
   preview(action, draft) {
     const before = draft.snapshotItem(action.id);
     draft.items.delete(action.id);
-    return { before, reservations: draft.reservations.get(action.id) || 0 };
+    return { before };
   },
 
   async apply(action, preview, { catalog, options, obsoleteImages }) {

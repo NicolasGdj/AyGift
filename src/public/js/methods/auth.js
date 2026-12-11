@@ -37,6 +37,8 @@ export const authMethods = {
   async enterAdmin(session, credentials) {
     this.adminSession = session;
     this.isAdmin = true;
+    this.guestToken = '';
+    this.closeItemDetail();
     this.credentialStatus = credentials || null;
     this.adminView = 'articles';
     try {
@@ -149,6 +151,7 @@ export const authMethods = {
       this.guestView = this.guestViewFromHash();
       this.showWelcome = false;
       await this.loadInitialData();
+      this.queueBookingRefresh(null);
     } catch {
       this.guestError = 'Impossible d’ouvrir la liste de cadeaux pour le moment.';
     } finally {
@@ -185,7 +188,7 @@ export const authMethods = {
     this.adminSettingsReady = false;
     this.showWelcome = true;
     this.welcomeStep = 'choice';
-    this.selectedItem = null;
+    this.closeItemDetail();
     this.searchQuery = '';
     this.selectedCategory = null;
     this.priceMin = '';

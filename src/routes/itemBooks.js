@@ -1,8 +1,9 @@
 import express from 'express';
 import { Transaction } from 'sequelize';
 import { positiveId } from '../catalog/input.js';
+import { notifyBookingChange } from '../http/booking-socket.js';
 import { authenticateToken } from '../middleware/auth.js';
-import { createGuestToken, isAnonymousBooking, normalizeGuestName, ownsBooking, readGuest } from '../middleware/guest.js';
+import { createGuestToken, hasBookingAdminSession, isAnonymousBooking, normalizeGuestName, ownsBooking, readGuest } from '../middleware/guest.js';
 
 const router = express.Router();
 
@@ -14,6 +15,9 @@ function requireGuest(req, res, next) {
 }
 
 router.post('/session', (req, res) => {
+  if (req.get('Authorization') || req.get('X-AyGift-Browser') || hasBookingAdminSession(req.get('Cookie'), req.tenant)) {
+    return res.sendStatus(403);
+  }
   const name = normalizeGuestName(req.body?.name);
   if (!name || name.length > 255 || isAnonymousBooking(name)) {
     return res.status(400).json({ error: 'Saisissez un prénom ou un nom valide.' });
@@ -64,10 +68,11 @@ router.post('/', requireGuest, async (req, res, next) => {
         await ItemBook.destroy({ where: { ...where, user: [...new Set(own.map(booking => booking.user))] }, transaction });
         count -= own.length;
       }
-      return { user_interested: interested, booking_count: count };
+      return { changed: count !== bookings.length, status: { user_interested: interested, booking_count: count } };
     });
     if (!result) return res.status(404).json({ error: 'Article indisponible.' });
-    res.set('Cache-Control', 'no-store').json(result);
+    if (result.changed) notifyBookingChange(req.tenant, id);
+    res.set('Cache-Control', 'no-store').json(result.status);
   } catch (error) {
     next(error);
   }
@@ -78,7 +83,8 @@ router.delete('/:itemId?', authenticateToken, async (req, res, next) => {
     const { itemId } = req.params;
     const id = positiveId(itemId);
     if (itemId && !id) return res.sendStatus(404);
-    await req.catalog.ItemBook.destroy({ where: id ? { item_id: id } : {} });
+    const removed = await req.catalog.ItemBook.destroy({ where: id ? { item_id: id } : {} });
+    if (removed) notifyBookingChange(req.tenant, id);
     res.sendStatus(204);
   } catch (error) {
     next(error);

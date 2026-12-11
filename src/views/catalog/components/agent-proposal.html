@@ -54,9 +54,9 @@
             <summary>Nouvel ordre</summary>
             <ol><li v-for="category in preview.after" :key="category.id">{{ category.name }}</li></ol>
           </details>
-          <div v-if="preview.type === 'delete_category' || preview.reservations" class="agent-impact">
+          <div v-if="preview.type === 'delete_category' || preview.type === 'delete_item'" class="agent-impact">
             <p v-if="preview.type === 'delete_category'">Articles supprimés avec la catégorie : {{ preview.affected.length }}</p>
-            <p v-if="preview.reservations">Réservations supprimées : {{ preview.reservations }}</p>
+            <p>Les éventuelles réservations associées seront supprimées.</p>
             <details v-if="preview.affected?.length">
               <summary>Articles concernés</summary>
               <ul><li v-for="item in preview.affected" :key="item.id">{{ item.name }}</li></ul>

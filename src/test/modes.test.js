@@ -644,7 +644,7 @@ test('SAS isolates catalogs, images, guest sessions and administrator sessions',
   assert.equal((await request('/david/api/config')).data.owner, 'david');
 
   const lookup = openDatabase(path.join(sasDir, 'accounts.sqlite'));
-  const [[credentials]] = await lookup.query("SELECT passwordHash, otpSecret FROM accounts WHERE slug = 'kevin'");
+  const [[credentials]] = await lookup.query("SELECT id, passwordHash, otpSecret FROM accounts WHERE slug = 'kevin'");
   await lookup.close();
   assert.notEqual(credentials.passwordHash, initialPassword);
   const tenantLogin = (slug, method, password) =>
@@ -683,6 +683,14 @@ test('SAS isolates catalogs, images, guest sessions and administrator sessions',
   const book = { method: 'POST', guest, body: { item_id: item.data.id, interested: true } };
   assert.equal((await request('/david/api/bookings', book)).status, 401);
   assert.equal((await request('/kevin/api/bookings', book)).data.booking_count, 1);
+  const bookingDetails = `/kevin/api/bookings/${item.data.id}`;
+  assert.equal((await request(bookingDetails, { guest })).data.reservations[0].name, 'Alex');
+  const { data: { token: catalogDelegate } } = await request('/api/sas/accounts/kevin/session', { method: 'POST', token });
+  for (const Cookie of [`aygift-owner-${credentials.id}=${kevinToken}`, `aygift-delegated-${credentials.id}=${catalogDelegate}`,
+    `aygift-superadmin=${token}`]) {
+    assert.equal((await request(bookingDetails, { guest, headers: { Cookie } })).status, 401);
+    assert.equal((await request('/kevin/api/bookings/session', { method: 'POST', headers: { Cookie }, body: { name: 'Alex' } })).status, 403);
+  }
   const settings = await request('/kevin/api/config/admin', { token: kevinToken });
   settings.data.settings.welcome.siteName = 'Le site de Kevin';
   assert.equal((await request('/kevin/api/config', { method: 'PUT', token: kevinToken, body: settings.data.settings })).status, 200);
@@ -725,7 +733,7 @@ test('SAS isolates catalogs, images, guest sessions and administrator sessions',
   })).status, 429);
 });
 
-test('SAS groups catalogs by category with optional public headings and migrates existing accounts', { timeout: 20000 }, async t => {
+test('SAS preserves legacy accounts and publishes the saved directory presentation and order', { timeout: 20000 }, async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'aygift-sas-categories-test-'));
   const db = openDatabase(path.join(folder, 'accounts.sqlite'));
   await db.query(`CREATE TABLE accounts (
@@ -735,6 +743,12 @@ test('SAS groups catalogs by category with optional public headings and migrates
   )`);
   await db.query(`INSERT INTO accounts (id, slug, name, createdAt, updatedAt) VALUES
     ('10000000-0000-4000-8000-000000000001', 'existant', 'Catalogue existant', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`);
+  await db.query(`CREATE TABLE account_categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(60) NOT NULL, nameKey VARCHAR(255) NOT NULL UNIQUE,
+    displayName VARCHAR(60) NOT NULL DEFAULT '', createdAt DATETIME NOT NULL, updatedAt DATETIME NOT NULL
+  )`);
+  await db.query(`INSERT INTO account_categories (name, nameKey, createdAt, updatedAt)
+    VALUES ('Zéro', 'zéro', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`);
   await db.close();
   const request = await startServer(t, {
     APP_MODE: 'sas', SAS_DATA_DIR: folder, SAS_JWT_SECRET: '', SAS_ADMIN_TOTP_SECRET: '', SAS_TRUST_PROXY: ''
@@ -743,7 +757,12 @@ test('SAS groups catalogs by category with optional public headings and migrates
   const admin = await request('/api/sas/login', { method: 'POST', body: { code: '000000' } });
   assert.equal(admin.status, 200);
   const { token } = admin.data;
-  assert.equal((await request('/api/sas/accounts', { token })).data[0].categoryId, null);
+  const [existing] = (await request('/api/sas/accounts', { token })).data;
+  assert.equal(existing.categoryId, null);
+  assert.equal(existing.description, '');
+  const [legacyCategory] = (await request('/api/sas/categories', { token })).data;
+  assert.equal(legacyCategory.name, 'Zéro');
+  assert.equal(legacyCategory.divider, true);
   const createCategory = (name, displayName) => request('/api/sas/categories', {
     method: 'POST', token, body: { name, displayName }
   });
@@ -766,21 +785,45 @@ test('SAS groups catalogs by category with optional public headings and migrates
   assert.equal((await assign('lucie', friends.data.id, owner.data.token)).status, 401);
   assert.equal((await assign('existant', family.data.id)).status, 200);
 
+  const publicGroups = html => html.split(/(?=<div class="sas-catalog-group"(?: data-divider)?>)/).slice(1);
   const home = (await request('/')).data;
-  const groups = home.split('<div class="sas-catalog-group">').slice(1);
+  assert.match(home, /<h1>Catalogues<\/h1>/);
+  const groups = publicGroups(home);
   assert.equal(groups.length, 2);
   assert.match(groups[0], /href="\/paul"/);
   assert.doesNotMatch(groups[0], /<h2>|Amis/);
   assert.match(groups[1], /<h2>Famille &amp; proches<\/h2>/);
   assert.match(groups[1], /href="\/existant"/);
   assert.match(groups[1], /href="\/lucie"/);
+  assert.match(groups[1], / data-divider>/);
+
+  const update = (path, body, session = token) => request('/api/sas' + path, { method: 'PUT', token: session, body });
+  assert.equal((await update('/directory', { title: 'Nos cadeaux <2026>' }, owner.data.token)).status, 401);
+  assert.equal((await update('/directory', { title: 'Nos cadeaux <2026>' })).status, 200);
+  assert.equal((await update(`/categories/${family.data.id}/order`, { direction: -1 })).status, 204);
+  assert.equal((await update('/accounts/lucie/order', { direction: -1 })).status, 204);
+  assert.equal((await update('/accounts/lucie/description', { description: 'Des idées & des surprises' })).status, 200);
+  assert.equal((await update(`/categories/${friends.data.id}`, {
+    name: 'Amis', displayName: 'Entre amis', description: 'À partager <ensemble>', divider: false
+  })).status, 200);
+  const configured = (await request('/')).data;
+  assert.match(configured, /<h1>Nos cadeaux &lt;2026&gt;<\/h1>/);
+  assert.match(configured, /<title>Nos cadeaux &lt;2026&gt; · AyGift<\/title>/);
+  const [first, second] = publicGroups(configured);
+  assert.match(first, /href="\/lucie"[\s\S]*href="\/existant"/);
+  assert.match(first, /Des idées &amp; des surprises/);
+  assert.doesNotMatch(first, />\s*\/lucie\s*</);
+  assert.match(second, /<h2>Entre amis<\/h2>/);
+  assert.match(second, /À partager &lt;ensemble&gt;/);
+  assert.doesNotMatch(second, / data-divider>/);
+
   assert.equal((await assign('lucie', null)).status, 200);
   assert.equal((await request('/lucie/api/auth/verify', { token: owner.data.token })).status, 200);
-  assert.match((await request('/')).data.split('<div class="sas-catalog-group">').at(-1), /href="\/lucie"/);
+  assert.match(publicGroups((await request('/')).data).at(-1), /href="\/lucie"/);
   assert.equal((await request(`/api/sas/categories/${family.data.id}`, {
     method: 'PUT', token, body: { name: 'Famille', displayName: '   ' }
   })).status, 200);
-  assert.doesNotMatch((await request('/')).data, /<h2>/);
+  assert.doesNotMatch(publicGroups((await request('/')).data)[0], /<h2>/);
 });
 
 test('SAS requires the owner and their own current credential for every credential change', { timeout: 30000 }, async t => {

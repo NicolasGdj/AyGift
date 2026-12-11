@@ -3,6 +3,7 @@ import MarkdownIt from '/vendor/markdown-it.js';
 import { render } from '/render/agent.js';
 import { apiFetch } from './catalog-api.js';
 import { agentProposal } from './agent-proposal.js';
+import { loadSocketClient } from './socket-client.js';
 
 const markdown = new MarkdownIt({ html: false, breaks: true });
 markdown.validateLink = url => /^https?:\/\//i.test(url);
@@ -23,18 +24,6 @@ for (const rule of ['th_open', 'td_open']) {
     }
     return renderer.renderToken(tokens, index, options);
   };
-}
-
-let socketScript;
-function loadSocketClient() {
-  socketScript ||= new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = '/socket.io/socket.io.js';
-    script.onload = () => resolve(window.io);
-    script.onerror = () => { socketScript = null; script.remove(); reject(new Error('Socket indisponible')); };
-    document.head.append(script);
-  });
-  return socketScript;
 }
 
 export default {

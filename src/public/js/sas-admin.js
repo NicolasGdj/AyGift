@@ -7,8 +7,18 @@ createApp({
     return {
       adminSession: null, accounts: [], accountsLoaded: false, name: '', slug: '', importing: false,
       password: '', enableOtp: false, busy: false, error: '', notice: '', setup: null, resetAccount: null,
-      categories: [], accountCategory: '', editingCategory: null, categoryName: '', categoryDisplayName: ''
+      categories: [], accountCategory: '', editingCategory: null, categoryName: '', categoryDisplayName: '',
+      categoryDescription: '', categoryDivider: true, description: '', editingAccount: null,
+      accountDescription: '', directoryTitle: ''
     };
+  },
+  computed: {
+    accountGroups() {
+      const groups = new Map(this.categories.map(({ id, name }) => [id, { id, name, accounts: [] }]));
+      groups.set(null, { id: null, name: 'Sans catégorie', accounts: [] });
+      for (const account of this.accounts) groups.get(account.categoryId)?.accounts.push(account);
+      return [...groups.values()].filter(group => group.accounts.length);
+    }
   },
   mounted() {
     sessionStorage.removeItem('aygift:superadmin');
@@ -17,7 +27,7 @@ createApp({
       if (response.status === 401) return;
       if (!response.ok) throw new Error('Session indisponible.');
       this.adminSession = true;
-      await this.loadAccounts();
+      await this.loadAdmin();
     });
   },
   methods: {
@@ -54,8 +64,12 @@ createApp({
       return this.run(async () => {
         await this.request('/login', { method: 'POST', body: { code } });
         this.adminSession = true;
-        await this.loadAccounts();
+        await this.loadAdmin();
       });
+    },
+    async loadAdmin() {
+      const [{ title }] = await Promise.all([this.request('/directory'), this.loadAccounts()]);
+      this.directoryTitle = title;
     },
     async loadAccounts() {
       const [accounts, categories] = await Promise.all([this.request('/accounts'), this.request('/categories')]);
@@ -79,6 +93,9 @@ createApp({
       this.accountsLoaded = false;
       this.notice = '';
       this.resetAccount = null;
+      this.editingAccount = null;
+      this.accountDescription = '';
+      this.directoryTitle = '';
       this.selectCategory(null);
       this.resetForm();
     },
@@ -86,6 +103,7 @@ createApp({
       this.importing = false;
       this.name = '';
       this.slug = '';
+      this.description = '';
       this.accountCategory = '';
       this.password = '';
       this.enableOtp = false;
@@ -108,7 +126,7 @@ createApp({
     save() {
       return this.run(async () => {
         const fields = {
-          name: this.name, slug: this.slug, password: this.password || undefined, enableOtp: this.enableOtp,
+          name: this.name, slug: this.slug, description: this.description, password: this.password || undefined, enableOtp: this.enableOtp,
           categoryId: this.accountCategory ? Number(this.accountCategory) : null
         };
         const importing = this.importing;
@@ -134,6 +152,8 @@ createApp({
       this.editingCategory = category;
       this.categoryName = category?.name || '';
       this.categoryDisplayName = category?.displayName || '';
+      this.categoryDescription = category?.description || '';
+      this.categoryDivider = category?.divider ?? true;
       if (category) this.$nextTick(() => this.$refs.categoryName?.focus());
     },
     saveCategory() {
@@ -142,11 +162,11 @@ createApp({
         const path = editing ? `/categories/${editing.id}` : '/categories';
         const category = await this.request(path, {
           method: editing ? 'PUT' : 'POST',
-          body: { name: this.categoryName, displayName: this.categoryDisplayName }
+          body: { name: this.categoryName, displayName: this.categoryDisplayName,
+            description: this.categoryDescription, divider: this.categoryDivider }
         });
-        this.categories = [...this.categories.filter(entry => entry.id !== category.id), category]
-          .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
         this.selectCategory(null);
+        this.categories = await this.request('/categories');
         this.notice = `Catégorie « ${category.name} » enregistrée.`;
       });
     },
@@ -156,9 +176,40 @@ createApp({
       await this.run(async () => {
         const result = await this.request(`/accounts/${account.slug}/category`, { method: 'PUT', body: { categoryId } });
         account.categoryId = result.categoryId;
+        await this.loadAccounts();
         this.notice = `Catégorie de ${account.name} mise à jour.`;
       });
       select.value = String(account.categoryId ?? '');
+    },
+    moveEntry(path, direction) {
+      return this.run(async () => {
+        await this.request(`${path}/order`, { method: 'PUT', body: { direction } });
+        await this.loadAccounts();
+        this.notice = 'Ordre mis à jour.';
+      });
+    },
+    selectDescription(account) {
+      this.editingAccount = account;
+      this.accountDescription = account?.description || '';
+      if (account) this.$nextTick(() => this.$el.querySelector('#edit-account-description')?.focus());
+    },
+    saveDescription() {
+      return this.run(async () => {
+        const account = this.editingAccount;
+        const { description } = await this.request(`/accounts/${account.slug}/description`, {
+          method: 'PUT', body: { description: this.accountDescription }
+        });
+        this.accounts = this.accounts.map(entry => entry.slug === account.slug ? { ...entry, description } : entry);
+        this.selectDescription(null);
+        this.notice = `Description de ${account.name} enregistrée.`;
+      });
+    },
+    saveDirectory() {
+      return this.run(async () => {
+        const { title } = await this.request('/directory', { method: 'PUT', body: { title: this.directoryTitle } });
+        this.directoryTitle = title;
+        this.notice = 'Titre de la page d’accueil enregistré.';
+      });
     },
     selectPasswordReset(account) {
       this.resetAccount = account;
@@ -176,7 +227,7 @@ createApp({
         const { account } = await this.request(`/accounts/${slug}/credentials`, {
           method: 'PUT', body: { password, code: fields.get('code') }
         });
-        this.accounts = this.accounts.map(entry => entry.slug === slug ? account : entry);
+        this.accounts = this.accounts.map(entry => entry.slug === slug ? { ...entry, ...account } : entry);
         sessionStorage.removeItem('aygift:delegate:/' + slug);
         this.resetAccount = null;
         this.notice = `Le mot de passe de ${account.name} a été réinitialisé. Ses autres sessions d’administration ont été révoquées.`;

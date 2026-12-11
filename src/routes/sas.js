@@ -2,22 +2,23 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
 import { Op, UniqueConstraintError } from 'sequelize';
-import { authenticateToken, ownerSessionLifetime, SAS_JWT_SECRET, SAS_LOCAL_SETUP, signTenantToken } from '../middleware/auth.js';
+import { authenticateToken, ownerSessionLifetime, sasAdminAudience, SAS_JWT_SECRET, SAS_LOCAL_SETUP, signTenantToken } from '../middleware/auth.js';
 import { consumeOtp, createLoginLimiter, hashPassword, matchOtpStep, newOtp, tenantCredentialStatus, verifyPassword } from '../sasCredentials.js';
 import { isDirectLocalRequest } from '../middleware/localRequest.js';
 import { expireAgentSession, expireCatalogAgentSessions } from './agent.js';
 import { browserSession, clearDelegatedSessions, clearSession, sendSession, sessionCredential } from '../middleware/sessionCookies.js';
 import { archiveLimit, importStandalone, StandaloneImportError } from '../catalog/standalone-import.js';
+import { accountCategoryOrder, defaultDirectoryTitle, directoryAccountOrder } from '../dao/sas.js';
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const reservedSlugs = new Set(['admin', 'api', 'composants', 'images', 'js', 'vendor']);
-const adminAudience = 'aygift-sas-superadmin';
 const validSlug = slug => typeof slug === 'string' && slug.length <= 48 && slugPattern.test(slug) && !reservedSlugs.has(slug);
 const accountSummary = account => ({
   slug: account.slug, name: account.name, categoryId: account.categoryId, ...tenantCredentialStatus(account)
 });
-const categorySummary = ({ id, name, displayName }) => ({ id, name, displayName });
+const categorySummary = ({ id, name, displayName, description, divider }) => ({ id, name, displayName, description, divider });
 const normalizeLabel = value => typeof value === 'string' ? value.trim().normalize('NFC') : null;
+const validDescription = value => value !== null && value.length <= 500;
 const minimumPasswordLength = 8;
 const validPassword = password => typeof password === 'string' && password.length >= minimumPasswordLength && password.length <= 256;
 const normalizeOtp = code => typeof code === 'string' ? code.replace(/\s/g, '') : '';
@@ -25,7 +26,7 @@ const normalizeOtp = code => typeof code === 'string' ? code.replace(/\s/g, '') 
 function requireSuperAdmin(req, res, next) {
   const token = sessionCredential(req, 'superadmin');
   try {
-    req.superAdmin = jwt.verify(token, SAS_JWT_SECRET, { algorithms: ['HS256'], audience: adminAudience, subject: 'superadmin' });
+    req.superAdmin = jwt.verify(token, SAS_JWT_SECRET, { algorithms: ['HS256'], audience: sasAdminAudience, subject: 'superadmin' });
   } catch {
     return res.status(401).json({ error: 'Session SuperAdmin requise.' });
   }
@@ -47,7 +48,7 @@ async function prepareCredentials({ password, enableOtp }, slug) {
   return { credentials, qrCode };
 }
 
-export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDirectory }, adminSecret) {
+export function createSasRoutes({ Account, AccountCategory, SuperAdmin, DirectorySettings, tenantDirectory, moveCategory, moveAccount }, adminSecret) {
   const admin = express.Router();
   const tenantLogin = express.Router();
   const { limitLogin, limitCredentialUpdates, limitAdminOtp } = createLoginLimiter();
@@ -68,7 +69,7 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDi
         .json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
       if (!verified) return res.status(401).json({ error: 'Code invalide, expiré ou déjà utilisé.' });
       const token = jwt.sign({}, SAS_JWT_SECRET, {
-        algorithm: 'HS256', audience: adminAudience, subject: 'superadmin', expiresIn: '1h'
+        algorithm: 'HS256', audience: sasAdminAudience, subject: 'superadmin', expiresIn: '1h'
       });
       sendSession(req, res, token, 'superadmin', 3600);
     } catch (error) {
@@ -88,9 +89,29 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDi
 
   admin.get('/session', (_req, res) => res.sendStatus(204));
 
+  admin.get('/directory', async (_req, res, next) => {
+    try {
+      const settings = await DirectorySettings.findByPk(1);
+      res.json({ title: settings?.title ?? defaultDirectoryTitle });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  admin.put('/directory', parseLogin, async (req, res, next) => {
+    const title = normalizeLabel(req.body?.title);
+    if (!title || title.length > 80) return res.status(400).json({ error: 'Le titre doit contenir entre 1 et 80 caractères.' });
+    try {
+      await DirectorySettings.upsert({ id: 1, title });
+      res.json({ title });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   admin.get('/categories', async (_req, res, next) => {
     try {
-      const categories = await AccountCategory.findAll({ order: [['nameKey', 'ASC']] });
+      const categories = await AccountCategory.findAll({ order: accountCategoryOrder });
       res.json(categories.map(categorySummary));
     } catch (error) {
       next(error);
@@ -104,6 +125,14 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDi
       return res.status(400).json({ error: 'Le nom interne est obligatoire. Les noms sont limités à 60 caractères.' });
     }
     const fields = { name, nameKey: name.toLocaleLowerCase('fr'), displayName };
+    if (req.body.description !== undefined) {
+      fields.description = normalizeLabel(req.body.description);
+      if (!validDescription(fields.description)) return res.status(400).json({ error: 'La description est limitée à 500 caractères.' });
+    }
+    if (req.body.divider !== undefined) {
+      if (typeof req.body.divider !== 'boolean') return res.status(400).json({ error: 'Choisissez si le séparateur doit être affiché.' });
+      fields.divider = req.body.divider;
+    }
     try {
       if (req.params.id === undefined) {
         const category = await AccountCategory.create(fields);
@@ -124,14 +153,30 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDi
   admin.post('/categories', parseLogin, saveCategory);
   admin.put('/categories/:id', parseLogin, saveCategory);
 
+  function reorder(move, key) {
+    return async (req, res, next) => {
+      const direction = req.body?.direction;
+      if (direction !== -1 && direction !== 1) return res.status(400).json({ error: 'Choisissez un sens de déplacement.' });
+      try {
+        const found = await move(req.params[key], direction);
+        res.sendStatus(found ? 204 : 404);
+      } catch (error) {
+        next(error);
+      }
+    };
+  }
+
+  admin.put('/categories/:id/order', parseLogin, reorder(moveCategory, 'id'));
+  admin.put('/accounts/:slug/order', parseLogin, reorder(moveAccount, 'slug'));
+
   async function validCategoryId(id) {
     return id === null || (Number.isSafeInteger(id) && id > 0 && Boolean(await AccountCategory.findByPk(id)));
   }
 
   admin.get('/accounts', async (_req, res, next) => {
     try {
-      const accounts = await Account.findAll({ order: [['slug', 'ASC']] });
-      res.json(accounts.map(accountSummary));
+      const accounts = await Account.findAll({ order: directoryAccountOrder });
+      res.json(accounts.map(account => ({ ...accountSummary(account), description: account.description })));
     } catch (error) {
       next(error);
     }
@@ -141,13 +186,15 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDi
     const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : '';
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const categoryId = body.categoryId ?? null;
+    const description = normalizeLabel(body.description === undefined ? '' : body.description);
     if (!validSlug(slug) || !name || name.length > 80 || !validCredentials(body)) {
       return res.status(400).json({ error: 'Vérifiez le nom, l’adresse et les identifiants du compte.' });
     }
+    if (!validDescription(description)) return res.status(400).json({ error: 'La description est limitée à 500 caractères.' });
     try {
       if (!await validCategoryId(categoryId)) return res.status(400).json({ error: 'Choisissez une catégorie existante.' });
       const { credentials, qrCode } = await prepareCredentials(body, slug);
-      const account = Account.build({ slug, name, categoryId, ...credentials });
+      const account = Account.build({ slug, name, categoryId, description, ...credentials });
       let missingPhotos;
       if (archive) {
         if (await lookupAccount(slug)) return res.status(409).json({ error: 'Cette adresse est déjà utilisée.' });
@@ -194,8 +241,19 @@ export function createSasRoutes({ Account, AccountCategory, SuperAdmin, tenantDi
     const categoryId = req.body?.categoryId;
     try {
       if (!await validCategoryId(categoryId)) return res.status(400).json({ error: 'Choisissez une catégorie existante.' });
-      await req.account.update({ categoryId });
+      if (req.account.categoryId !== categoryId) await req.account.update({ categoryId, position: null });
       res.json({ categoryId });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  admin.put('/accounts/:slug/description', findAccount, parseLogin, async (req, res, next) => {
+    const description = normalizeLabel(req.body?.description);
+    if (!validDescription(description)) return res.status(400).json({ error: 'La description est limitée à 500 caractères.' });
+    try {
+      await req.account.update({ description });
+      res.json({ description });
     } catch (error) {
       next(error);
     }

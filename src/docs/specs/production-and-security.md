@@ -18,6 +18,7 @@
 ## Browser and API boundaries
 
 - Guest responses contain published catalog content. Keep admin settings, hidden gift preferences, agent drafts, credentials, signing keys, and internal errors on the server or within their authorized workflows. Reservation details follow the guest identification rules.
+- Live reservation subscriptions require a valid guest token for the current catalog. The subscription emits only invalidation signals. [Live reservation updates](live-reservations.md)
 - Apply a Content Security Policy that permits same-origin scripts and styles and supports remote HTTP and HTTPS photos. Catalog item links must use HTTP or HTTPS. Historical product links that fail validation are hidden from the guest response.
 - Validate writable item and category fields and bound list pagination to 200 items per request. Category and item deletions commit their reservation changes in the same transaction. Each JSON import entry commits independently, together with any category created for that entry.
 - Prevent caching of API responses. Report internal failures with a generic client response and record diagnostic context in server logs without database statement parameters.

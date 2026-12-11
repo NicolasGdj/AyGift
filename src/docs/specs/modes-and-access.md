@@ -7,7 +7,7 @@
 
 ## SAS
 
-- The root page lists public catalogs grouped by account category. A group can have an optional public title. Each catalog has its own URL.
+- The root page lists public catalogs grouped by account category. Each catalog has its own URL. The SuperAdmin controls the directory's title, group presentation, and order. [SAS catalog directory](sas-directory.md)
 - The SuperAdmin signs in at **/admin** with an OTP. They can create accounts, organize account categories, open delegated admin sessions, and reset a password using a fresh OTP.
 - The SuperAdmin can create a new account from a ZIP containing a Standalone catalog. [Standalone catalog import](standalone-import.md)
 - A catalog owner can use a password, an OTP, or both, depending on their account. Admin passwords must contain 8–256 characters when created, changed, or reset.
