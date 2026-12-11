@@ -1,0 +1,38 @@
+<div class="agent-page-editor">
+  <label v-if="action.type === 'set_page_copy'" class="input-group">
+    {{ preview.label }}
+    <textarea v-model.trim="action.value" :maxlength="preview.limit" :required="preview.required" rows="3"></textarea>
+  </label>
+  <page-block-fields v-else-if="action.type === 'append_table_rows'"
+    :block="{ type: 'table', headers: preview.after.headers, rows: action.rows }"
+    :table-row-limit="preview.available" table-rows-only></page-block-fields>
+  <template v-else-if="action.type === 'edit_page_section'">
+    <label class="input-group">Titre de la section
+      <input :value="action.title ?? preview.before?.title" @input="action.title = $event.target.value" maxlength="80" required>
+    </label>
+    <label class="input-group">{{ action.page === 'avoid' ? 'Description' : 'Introduction' }}
+      <textarea :value="action.intro ?? preview.before?.intro" @input="action.intro = $event.target.value"
+        :maxlength="action.page === 'avoid' ? 500 : 1500" rows="3"></textarea>
+    </label>
+    <label v-if="action.page === 'avoid'" class="input-group">Exemples, un par ligne
+      <textarea :value="action.examples ?? preview.before?.examples" @input="action.examples = $event.target.value" maxlength="800" rows="3"></textarea>
+    </label>
+    <template v-if="!action.section">
+      <fieldset v-for="(block, index) in action.blocks" :key="editorKey(block)">
+        <legend>{{ blockTypes[block.type].label }}</legend>
+        <agent-page-block :block="block" :items="preview.items" :categories="categories" edit></agent-page-block>
+        <button type="button" class="btn back-btn" @click="action.blocks.splice(index, 1)">Retirer ce bloc</button>
+      </fieldset>
+      <div v-if="(action.blocks?.length ?? 0) < preferenceLimit" class="actions">
+        <label class="input-group">Type de bloc
+          <select v-model="newBlockType">
+            <option value="">Choisir un bloc</option>
+            <option v-for="(option, type) in blockTypes" :key="type" :value="type">{{ option.label }}</option>
+          </select>
+        </label>
+        <button type="button" class="btn back-btn" :disabled="!newBlockType" @click="addBlock">Ajouter le bloc</button>
+      </div>
+    </template>
+  </template>
+  <agent-page-block v-else :block="action.block" :items="preview.items" :categories="categories" edit></agent-page-block>
+</div>

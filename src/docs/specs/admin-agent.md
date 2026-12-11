@@ -11,6 +11,7 @@
 - The Agent defaults to the lower-cost GPT-6 Luna model. `OPEN_AI_MODEL` can override it with a compatible Responses API model.
 - Agent accepts a single message and shows one result. Each request starts with the new message and current catalog context. Tool calls can build on results from that request. Approving, refusing, or dismissing the result clears the request, reply, and draft before the next request.
 - The Agent proceeds with reasonable assumptions for missing preferences and omits irreversible changes when the target is ambiguous. The validated draft and any sources appear immediately without a written summary. Read-only answers can mention important assumptions.
+- Edits preserve saved fields, entries, and order outside the requested change. An addition to an existing list or table keeps its existing entries.
 - The server uses structured tool calls to read specific articles or search the current catalog by name, description, category, price, or ownership. Read-only questions can return a result without changes to approve. Web search can supply product pages and photos. The interface displays available sources. External photo URLs are loaded by the browser.
 - The editable [Agent prompt](../../agent/prompt.txt) is loaded for each request. By default the Agent searches for a photo of each new item, honors any instruction to omit images, and uses the mystery item illustration when no suitable photo is available.
 - When research is requested or needed, the Agent starts with one focused search per distinct product and follows any retailer specified by the administrator. It stops at the first suitable offer unless the administrator requests a comparison, and uses at most one follow-up to verify essential product information. It reuses a clear product photo from the merchant page or runs one targeted image search when needed.
@@ -20,6 +21,7 @@
 ## Draft and approval
 
 - Progress and proposed actions arrive over Socket.IO. An authenticated refresh path keeps the view usable when the live connection drops.
+- The Agent displays the current catalog and its path in SAS. Activity identifies search criteria, matching or opened articles by name, and pages, sections, and tables being read. The recent activity is available alongside the result until the turn is dismissed.
 - When a session expires or the server loses it, automatic refresh stops. The agent explains the interruption and offers to reconnect. The expired draft is cleared and the unsent message stays in the composer.
 - The draft reveals actions in their execution order. A category creation appears before the first item action that depends on it. Consecutive item creation and edit proposals use the catalog carousel and its touch and keyboard controls. Each card opens the standard item preview and offers **Edit**. Edit previews include the previous values. Categories, colors, and visibility appear at their respective positions in the sequence. Destructive actions show affected items and reservation counts. The reveal respects reduced motion.
 - Item creation and edit proposals use the standard item editor, including image upload and crop. Saving changes updates the draft. Uploaded photos stay private until approval. Other actions open an editor directly below the relevant action. Administrators can remove actions, approve the entire draft, or reject it.
@@ -35,7 +37,8 @@
 | Create or delete a category | Removing a category also removes its items and their reservations |
 | Rename or move a category | Change its name or position in the effective guest order. References and items are preserved |
 | Change a color | Accent, background, surface, text, or reservation badge |
-| Toggle visibility | Roulette, Gifts to avoid, Top picks, or recent wishes |
+| Toggle visibility | Profile, Gifts to avoid, Roulette, Top picks, or recent wishes |
+| Edit saved pages | Page copy, profile sections, gift preferences, and content blocks. [Agent page content](agent-page-content.md) |
 
 Structured actions use these specific fields and the current catalog. Account controls, arbitrary settings paths, and executable commands are outside the action schema. No model response authorizes a write.
 
@@ -49,6 +52,6 @@ Each action module defines its input schema, preview, and approved write. The [a
 - For a researched item, open the purchase link and check the merchant, variant, and displayed price. Check that a verified page with no price in euros can still be proposed with its purchase link.
 - Reject a draft, try a stale revision, and verify that neither changes stored data.
 - Approve or refuse a draft, then send another request. Verify the previous conversation is cleared from the interface and absent from the model input. Dismiss a read-only result and verify the composer returns.
-- Search the catalog by description or budget. Verify that progress appears while each search runs and the proposal carousel appears only after the final response.
+- Search the catalog by description or budget, read an item, and inspect a saved page. Verify that the activity identifies the criteria, item, and page. Confirm that the activity clears when the result is dismissed.
 - In one draft, replace a Top 3 item, renew a wish, and rename and move a category. Verify the before-and-after podium and the new category position. Edit the selection, approve it, and verify the resulting guest order, wish date, and unchanged reservations.
 - Preview a color change alongside an item with a product link. Verify that both render. Simulate an expired session, verify that refresh stops, and reconnect to start a new draft.

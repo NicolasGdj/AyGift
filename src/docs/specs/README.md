@@ -32,6 +32,7 @@ These documents define AyGift’s expected behavior and serve as the reference f
 | [Search engine exclusion](search-engine-exclusion.md) | Site-wide crawling and indexing directives |
 | [Local demo](local-demo.md) | Development startup, demo content, access, and persistence |
 | [Admin AI agent](admin-agent.md) | One-message requests, web research, editable proposals, and explicit approval |
+| [Agent page content](agent-page-content.md) | Reading and editing guest page copy, sections, and blocks |
 
 ## Changing a requirement
 

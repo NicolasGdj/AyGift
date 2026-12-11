@@ -1,0 +1,42 @@
+<label v-if="block.type === 'text'" class="input-group">
+  Texte
+  <textarea v-model.trim="block.text" rows="5" maxlength="1500" required></textarea>
+</label>
+<template v-else-if="block.type === 'table'">
+  <div v-if="!tableRowsOnly" class="profile-columns">
+    <label v-for="(_, column) in block.headers" :key="column" class="input-group">
+      {{ 'Colonne ' + (column + 1) }}
+      <input v-model.trim="block.headers[column]" maxlength="60" required>
+    </label>
+  </div>
+  <div v-for="(row, index) in block.rows" :key="editorKey(row)" class="page-table-row">
+    <label class="input-group"><span class="sr-only">{{ block.headers[0] }}, ligne {{ index + 1 }}</span>
+      <input v-model.trim="row.label" :placeholder="block.headers[0]" maxlength="60" required>
+    </label>
+    <label class="input-group"><span class="sr-only">{{ block.headers[1] }}, ligne {{ index + 1 }}</span>
+      <input v-model.trim="row.value" :placeholder="block.headers[1]" maxlength="60" required>
+    </label>
+    <button type="button" class="btn back-btn icon-button" :aria-label="'Retirer la ligne ' + (index + 1)"
+      @click="block.rows.splice(index, 1)"><ui-icon name="close"></ui-icon></button>
+  </div>
+  <button type="button" class="btn back-btn page-add-block" :disabled="block.rows.length >= tableRowLimit"
+    @click="block.rows.push({ label: '', value: '' })"><ui-icon name="plus"></ui-icon> Ajouter une ligne</button>
+</template>
+<template v-else-if="block.type === 'colors'">
+  <div v-for="(color, index) in block.colors" :key="editorKey(color)" class="page-color-row">
+    <label class="input-group"><span class="sr-only">Couleur {{ index + 1 }}</span><input type="color" v-model="color.hex"></label>
+    <label class="input-group"><span class="sr-only">Nom de la couleur {{ index + 1 }}</span>
+      <input v-model.trim="color.label" maxlength="60" placeholder="Nom (facultatif)">
+    </label>
+    <button type="button" class="btn back-btn icon-button" :aria-label="'Retirer la couleur ' + (index + 1)"
+      @click="block.colors.splice(index, 1)"><ui-icon name="close"></ui-icon></button>
+  </div>
+  <button type="button" class="btn back-btn page-add-block" :disabled="block.colors.length >= preferenceLimit"
+    @click="block.colors.push({ label: '', hex: accent })"><ui-icon name="plus"></ui-icon> Ajouter une couleur</button>
+</template>
+<template v-else-if="block.type === 'carousel'">
+  <label class="input-group">Titre du carrousel <span class="hint">(facultatif)</span>
+    <input v-model.trim="block.title" maxlength="80">
+  </label>
+  <slot :block="block"></slot>
+</template>

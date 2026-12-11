@@ -1,7 +1,9 @@
+import { guestPageVisibility } from '../../public/js/settings.js';
+
 export default {
   type: 'set_page',
   properties: {
-    key: { enum: ['rouletteEnabled', 'avoidEnabled', 'featuredEnabled', 'recentEnabled'] },
+    key: { type: 'string', enum: [...Object.values(guestPageVisibility), 'featuredEnabled', 'recentEnabled'] },
     enabled: { type: 'boolean' }
   },
 

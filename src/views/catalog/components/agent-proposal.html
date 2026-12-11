@@ -67,6 +67,20 @@
         <button v-else type="button" class="btn back-btn icon-button agent-card-edit" :data-agent-edit="index"
           :aria-label="'Modifier ' + titleOf(preview)" :aria-expanded="editIndex === index"
           :disabled="working || editIndex !== null" @click="openEditor(index)"><ui-icon name="edit"></ui-icon></button>
+        <div v-if="isPageChange(preview)" class="agent-page-review">
+          <p v-if="preview.type === 'append_table_rows'" class="hint">
+            {{ preview.before.rows.length }} {{ preview.before.rows.length === 1 ? 'ligne existante conservée' : 'lignes existantes conservées' }}.
+          </p>
+          <div v-if="preview.removedRows?.length" class="agent-impact">
+            <p>Lignes retirées ou renommées</p>
+            <ul><li v-for="({ label, value }, i) in preview.removedRows" :key="i">{{ label }} · {{ value }}</li></ul>
+          </div>
+          <details v-if="preview.before !== null">
+            <summary>Avant modification</summary>
+            <agent-page-content :value="preview.before" :items="preview.items"></agent-page-content>
+          </details>
+          <agent-page-content :value="preview.after" :items="preview.items"></agent-page-content>
+        </div>
         <div v-if="preview.type === 'set_top_picks'" class="agent-podium-review">
           <p v-if="!preview.enabled" class="hint">Le Top est masqué pour les invités.</p>
           <p v-else-if="preview.visibleCount < 3" class="hint">Nombre de places affichées aux invités : {{ preview.visibleCount }}.</p>
@@ -85,8 +99,10 @@
     <form v-if="edit && group.cards.some(card => card.index === editIndex)" class="agent-edit" @submit.prevent="saveEditor">
       <fieldset :disabled="working">
         <legend>{{ titleOf(state.previews[editIndex]) }}</legend>
-        <agent-top-editor v-if="edit.type === 'set_top_picks'" v-model="edit.item_ids"
-          :items="state.previews[editIndex].selection" :categories="categoryNames"></agent-top-editor>
+        <agent-item-selection v-if="edit.type === 'set_top_picks'" v-model="edit.item_ids"
+          :items="state.previews[editIndex].selection" :categories="categoryNames"></agent-item-selection>
+        <agent-page-editor v-else-if="isPageChange(edit)" :action="edit" :preview="state.previews[editIndex]"
+          :categories="categoryNames"></agent-page-editor>
         <div v-else class="agent-edit-fields">
           <label v-if="'name' in edit" class="input-group">Nom<input v-model.trim="edit.name" required maxlength="255"></label>
           <label v-if="'category' in edit" class="input-group">Catégorie

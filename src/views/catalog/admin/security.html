@@ -1,5 +1,5 @@
-  <section v-if="adminView === 'security' && credentialStatus" class="panel">
-    <form class="sas-credentials-form" method="post" @submit.prevent="updateCredentials">
+  <section v-if="isSasCatalog && adminView === 'security'" class="panel">
+    <form v-if="credentialStatus" class="sas-credentials-form" method="post" @submit.prevent="updateCredentials">
       <fieldset :disabled="credentialsPending">
         <legend>Modifier mes identifiants</legend>
         <div v-if="credentialStatus.hasPassword" class="input-group">
@@ -29,6 +29,13 @@
         </div>
       </fieldset>
     </form>
+    <template v-else>
+      <p v-if="adminSession === 'delegated'">Vous gérez ce catalogue avec une session ouverte par le SuperAdmin. Connectez-vous avec les identifiants du propriétaire pour changer son mot de passe ou générer son QR code OTP.</p>
+      <p v-else>Reconnectez-vous pour charger les réglages de sécurité de votre compte.</p>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" @click="switchToOwner">Se connecter en tant que propriétaire</button>
+      </div>
+    </template>
     <p v-if="credentialsError" class="error-text" role="alert">{{ credentialsError }}</p>
     <p v-if="credentialsNotice" role="status">{{ credentialsNotice }}</p>
     <section v-if="credentialsQrCode" class="welcome-copy sas-otp-setup">

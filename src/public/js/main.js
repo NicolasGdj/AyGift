@@ -4,13 +4,14 @@ import { reservationBadge } from './components/reservation-badge.js';
 import { itemCard } from './components/item-card.js';
 import { productPhoto } from './components/product-photo.js';
 import { giftShelf } from './components/gift-shelf.js';
+import { pageBlockFields } from './components/page-block-fields.js';
 import { authMethods } from './methods/auth.js';
 import { dataMethods, emptyPage } from './methods/data.js';
 import { formatPrice, itemMethods } from './methods/items.js';
 import { uiMethods } from './methods/ui.js';
 import { bulkExample, bulkMethods } from './methods/bulk.js';
 import { settingsMethods } from './methods/settings.js';
-import { adminTabLabels, defaultSettings, guestTabLabels, maxFeaturedIds, maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows, maxRouletteButtonLength, maxTabIntroLength, maxTabTitleLength, orderedCategories, rouletteSpeeds, rouletteStyles } from './settings.js';
+import { adminTabLabels, defaultSettings, guestPageVisibility, guestTabLabels, maxFeaturedIds, maxFeaturedLimit, maxFeaturedTitleLength, maxPreferenceRows, maxRouletteButtonLength, maxTabIntroLength, maxTabTitleLength, orderedCategories, rouletteSpeeds, rouletteStyles } from './settings.js';
 import { colorLabels, hasLowContrast, palettes, styleOptions } from './themes.js';
 import { profileMethods } from './methods/profile.js';
 import { cropGeometry, imageMethods } from './methods/images.js';
@@ -161,7 +162,7 @@ createApp({
     adminViews() {
       const views = { ...this.adminTabLabels, ...this.settings.adminTabTitles };
       if (this.agentEnabled) views.agent = 'Agent';
-      if (this.credentialStatus) views.security = 'Sécurité';
+      if (this.isSasCatalog) views.security = 'Sécurité';
       return views;
     },
     adminGroup() {
@@ -173,12 +174,12 @@ createApp({
     guestViews() {
       const links = [
         { view: 'home', hash: '#cadeaux' },
-        { view: 'owned', hash: '#possede' },
-        { view: 'profile', hash: '#en-savoir-plus' }
+        { view: 'owned', hash: '#possede' }
       ];
-      if (this.guestSettings.avoidEnabled || (this.isDraftPreview && this.guestView === 'avoid')) links.push({ view: 'avoid', hash: '#pas-pour-moi' });
-      if (this.guestSettings.rouletteEnabled || (this.isDraftPreview && this.guestView === 'roulette')) {
-        links.push({ view: 'roulette', hash: '#roulette' });
+      for (const [view, hash] of [['profile', '#en-savoir-plus'], ['avoid', '#pas-pour-moi'], ['roulette', '#roulette']]) {
+        if (this.guestSettings[guestPageVisibility[view]] || (this.isDraftPreview && this.guestView === view)) {
+          links.push({ view, hash });
+        }
       }
       const shortLabels = { home: 'Cadeaux', owned: 'Possédés' };
       return links.map(entry => ({
@@ -261,6 +262,7 @@ createApp({
 .component('article-picker', articlePicker)
 .component('roulette-display', rouletteDisplay)
 .component('gift-shelf', giftShelf)
+.component('page-block-fields', pageBlockFields)
 .component('product-photo', productPhoto)
 .component('item-card', itemCard)
 .component('reservation-badge', reservationBadge)

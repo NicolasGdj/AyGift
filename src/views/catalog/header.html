@@ -6,14 +6,7 @@
         <span class="brand"><span class="brand-mark" aria-hidden="true"><template v-if="guestSettings.appearance.monogram">{{ guestSettings.appearance.monogram }}</template><ui-icon v-else name="gift"></ui-icon></span>{{ guestSettings.welcome.siteName }}</span>
       </div>
       <span v-if="!isAdmin && guestSettings.appearance.showGreeting" class="header-meta">Bonjour, {{ userName }}</span>
-      <details v-if="isAdmin && credentialStatus" class="action-menu" v-menu>
-        <summary class="btn back-btn icon-button" aria-label="Compte administrateur" title="Compte administrateur"><ui-icon name="user"></ui-icon></summary>
-        <div class="action-menu-items">
-          <button type="button" @click="$event.currentTarget.closest('details').open = false; changeAdminView('security')">{{ adminViews.security }}</button>
-          <button type="button" @click="logout">Déconnexion</button>
-        </div>
-      </details>
-      <button v-else-if="isAdmin" type="button" class="btn back-btn icon-button" aria-label="Déconnexion" title="Déconnexion" @click="logout"><ui-icon name="logout"></ui-icon></button>
+      <button v-if="isAdmin" type="button" class="btn back-btn icon-button" aria-label="Déconnexion" title="Déconnexion" @click="logout"><ui-icon name="logout"></ui-icon></button>
     </div>
     <div v-if="publicView" class="guest-navigation">
       <nav class="container guest-nav" aria-label="Liste de cadeaux">
@@ -25,7 +18,7 @@
             <span v-if="entry.shortLabel" class="guest-short-label">{{ entry.shortLabel }}</span>
           </component>
         </template>
-        <details class="action-menu guest-more" v-menu>
+        <details v-if="guestViews.some(entry => entry.secondary)" class="action-menu guest-more" v-menu>
           <summary class="category-btn" aria-label="Autres pages" :class="{ 'guest-more-current': guestViews.some(entry => entry.secondary && entry.view === guestView) }">Pages</summary>
           <div class="action-menu-items">
             <component v-for="entry in guestViews.filter(entry => entry.secondary)" :key="entry.view"

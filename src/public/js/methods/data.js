@@ -26,8 +26,8 @@ export const dataMethods = {
     return !this.isAdmin && this.guestToken ? { 'X-AyGift-Guest': this.guestToken } : {};
   },
   guestViewFromHash() {
-    if (location.hash === '#mes-tailles') return 'profile';
-    return this.guestViews.find(entry => entry.hash === location.hash)?.view || 'home';
+    const hash = location.hash === '#mes-tailles' ? '#en-savoir-plus' : location.hash;
+    return this.guestViews.find(entry => entry.hash === hash)?.view || 'home';
   },
   syncGuestHash() {
     if (!this.isAdmin && !this.showWelcome) this.changeGuestView(this.guestViewFromHash());

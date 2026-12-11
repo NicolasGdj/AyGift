@@ -11,12 +11,16 @@ import setTopPicks from './actions/set-top-picks.js';
 import renewInterest from './actions/renew-interest.js';
 import renameCategory from './actions/rename-category.js';
 import moveCategory from './actions/move-category.js';
+import editPageSection from './actions/edit-page-section.js';
+import editPageBlock from './actions/edit-page-block.js';
+import appendTableRows from './actions/append-table-rows.js';
+import setPageCopy from './actions/set-page-copy.js';
 import { invalidDraft, strictObject } from './actions/schema.js';
 
 const definitions = new Map();
 for (const definition of [
   createItem, editItem, moveItem, deleteItem, renewInterest, createCategory, deleteCategory, renameCategory, moveCategory,
-  setTopPicks, setColor, setPage
+  setTopPicks, setColor, setPage, editPageSection, editPageBlock, appendTableRows, setPageCopy
 ]) {
   if (definitions.has(definition.type)) throw new Error(`Duplicate Agent action: ${definition.type}`);
   definitions.set(definition.type, definition);

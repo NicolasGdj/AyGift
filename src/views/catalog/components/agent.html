@@ -1,9 +1,12 @@
 <section class="agent-workspace" :class="{ 'agent-workspace-empty': !state?.message }" aria-label="Agent">
+  <p v-if="state?.catalog" class="agent-catalog hint">
+    Catalogue {{ state.catalog.name }} <span v-if="state.catalog.path !== '/'">· {{ state.catalog.path }}</span>
+  </p>
   <template v-if="!state?.message">
     <header class="agent-intro">
       <span class="agent-avatar"><ui-icon name="sparkles"></ui-icon></span>
       <h2>Que souhaitez-vous faire ?</h2>
-      <p class="hint">Cherchez un article ou préparez des changements au catalogue.</p>
+      <p class="hint">Recherchez un article ou préparez des changements au catalogue et aux pages.</p>
     </header>
     <p v-if="state?.status" class="agent-notice" role="status"><ui-icon name="check"></ui-icon>{{ state.status }}</p>
     <form class="agent-composer" @submit.prevent="send">
@@ -32,6 +35,10 @@
       </div>
     </div>
     <p v-if="state.error" class="error-text" role="alert">{{ state.error }}</p>
+    <details v-if="state.steps?.length" class="agent-activity hint">
+      <summary>Détails de l’activité</summary>
+      <ol><li v-for="(step, index) in state.steps" :key="index">{{ step }}</li></ol>
+    </details>
     <agent-proposal v-if="state.previews.length" :state="state" :categories="categories" :working="working"
       :error="error" :photos="photos" @editing="editing = $event; error = ''" @change="saveDraft" @approve="approve" @reject="reject"
       @article="openArticle"></agent-proposal>

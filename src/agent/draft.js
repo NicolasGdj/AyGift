@@ -3,6 +3,7 @@ import { readSiteSettings } from '../dao/siteSettings.js';
 import { removeUnusedImage, storeItemImage } from '../routes/itemImages.js';
 import { resolveActions } from './action-registry.js';
 import { invalidDraft } from './actions/schema.js';
+import { sectionKeys, sectionVersion } from './page-content.js';
 
 async function loadDraftState(catalog, entries, { transaction, images }) {
   const options = { transaction, raw: true };
@@ -26,6 +27,10 @@ async function loadDraftState(catalog, entries, { transaction, images }) {
     categories: categoryById,
     items: itemById,
     settings,
+    approving: Boolean(transaction),
+    pageSectionVersions: entries.some(({ action }) => action.section?.version)
+      ? Object.fromEntries(Object.entries(sectionKeys).map(([page, key]) => [page, settings[key].map(sectionVersion)]))
+      : {},
     images,
     reservations: new Map(counts.map(row => [row.item_id, Number(row.count)])),
     findCategory(id) {

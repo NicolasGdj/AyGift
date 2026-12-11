@@ -7,6 +7,7 @@ export const guestTabLabels = {
   avoid: 'Pas pour moi',
   roulette: 'Roulette'
 };
+export const guestPageVisibility = { profile: 'profileEnabled', avoid: 'avoidEnabled', roulette: 'rouletteEnabled' };
 
 export const adminTabLabels = {
   pages: 'Pages',
@@ -51,6 +52,7 @@ export const defaultSettings = {
   recentTitle: 'Envies récemment renouvelées',
   sizes: [],
   favoriteColors: [],
+  profileEnabled: true,
   profileCategories: [],
   guestTabTitles: {},
   guestTabIntros: {},
@@ -100,9 +102,17 @@ export function legacyProfileCategories({ sizes, favoriteColors }) {
 }
 
 export function publicSiteSettings(settings) {
-  const { adminTabTitles, avoidIntro, avoidGroups, sizes, favoriteColors, featuredIds, ...guestDefaults } = defaultSettings;
+  const { adminTabTitles, profileCategories, avoidIntro, avoidGroups, sizes, favoriteColors, featuredIds, ...guestDefaults } = defaultSettings;
   const published = Object.fromEntries(Object.keys(guestDefaults).filter(key => Object.hasOwn(settings, key))
     .map(key => [key, settings[key]]));
-  if (settings.avoidEnabled) return { ...published, avoidIntro: settings.avoidIntro, avoidGroups: settings.avoidGroups };
+  if (settings.profileEnabled !== false) published.profileCategories = settings.profileCategories;
+  if (settings.avoidEnabled) {
+    published.avoidIntro = settings.avoidIntro;
+    published.avoidGroups = settings.avoidGroups;
+  }
+  for (const key of ['guestTabTitles', 'guestTabIntros']) {
+    published[key] = Object.fromEntries(Object.entries(settings[key] || {}).filter(([page]) =>
+      !Object.hasOwn(guestPageVisibility, page) || settings[guestPageVisibility[page]] !== false));
+  }
   return published;
 }

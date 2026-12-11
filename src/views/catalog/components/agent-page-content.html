@@ -1,0 +1,11 @@
+<div class="agent-page-content">
+  <agent-page-block v-if="value?.type" :block="value" :items="items"></agent-page-block>
+  <template v-else-if="value && typeof value === 'object'">
+    <strong>{{ value.title }}</strong>
+    <p v-if="value.intro">{{ value.intro }}</p>
+    <p v-if="value.examples">{{ value.examples }}</p>
+    <agent-page-block v-for="(block, index) in value.blocks" :key="index" :block="block" :items="items"></agent-page-block>
+  </template>
+  <p v-else-if="value">{{ value }}</p>
+  <p v-else class="hint">Aucun texte personnalisé.</p>
+</div>

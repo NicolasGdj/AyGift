@@ -1,0 +1,31 @@
+<page-block-fields v-if="edit" :block="block" :accent="accent">
+  <button type="button" class="btn back-btn" :aria-expanded="showPicker" @click="showPicker = !showPicker">
+    {{ showPicker ? 'Fermer la sélection' : 'Choisir les articles' }}
+  </button>
+  <agent-item-selection v-if="showPicker" v-model="block.itemIds" :items="items" :categories="categories"
+    :limit="preferenceLimit" :unowned-only="false"></agent-item-selection>
+  <ol v-else-if="block.itemIds.length">
+    <li v-for="id in block.itemIds" :key="id">{{ itemNames[id] || 'Article #' + id }}</li>
+  </ol>
+</page-block-fields>
+<div v-else class="agent-page-content">
+  <strong>{{ blockTypes[block.type]?.label }}</strong>
+  <p v-if="block.type === 'text'">{{ block.text }}</p>
+  <div v-else-if="block.type === 'table'" class="profile-table-wrap">
+    <table class="profile-table">
+      <thead><tr><th v-for="(header, index) in block.headers" :key="index" scope="col">{{ header }}</th></tr></thead>
+      <tbody><tr v-for="(row, index) in block.rows" :key="index"><th scope="row">{{ row.label }}</th><td>{{ row.value }}</td></tr></tbody>
+    </table>
+  </div>
+  <ul v-else-if="block.type === 'colors'" class="favorite-palette">
+    <li v-for="(color, index) in block.colors" :key="index">
+      <span class="palette-swatch" :style="{ backgroundColor: color.hex }" aria-hidden="true"></span>
+      {{ color.label || color.hex }}
+    </li>
+  </ul>
+  <template v-else-if="block.type === 'carousel'">
+    <p v-if="block.title">{{ block.title }}</p>
+    <ol v-if="block.itemIds.length"><li v-for="id in block.itemIds" :key="id">{{ itemNames[id] || 'Article #' + id }}</li></ol>
+    <p v-else class="hint">Aucun article sélectionné.</p>
+  </template>
+</div>

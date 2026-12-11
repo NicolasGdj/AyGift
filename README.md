@@ -42,6 +42,8 @@ Scan the QR code, then set `APP_MODE=sas` in the repository-root `.env`. Set `SA
 
 Run `npm start`, sign in at `/admin`, and create a catalog account. Set a password of at least eight characters, generate a QR code for the owner’s authenticator app, or use both. Share the catalog URL with guests.
 
+To change those credentials later, sign in directly to the catalog as its owner and open **Sécurité** in the admin navigation.
+
 ## Configuration
 
 AyGift reads `.env` from the repository root. Process environment variables take precedence. Relative paths below assume you start AyGift from `src`.

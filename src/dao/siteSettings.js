@@ -14,7 +14,7 @@ export async function readSiteSettings(SiteSettings, { migrateProfile = true, tr
   const row = await SiteSettings.findByPk(1, { transaction });
   const saved = row?.settings;
   const settings = {
-    ...defaultSettings,
+    ...structuredClone(defaultSettings),
     categoryLayout: saved ? 'bar' : defaultSettings.categoryLayout,
     ...saved,
     colors: { ...(saved ? legacyDefaultColors : defaultSettings.colors), ...saved?.colors },

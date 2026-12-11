@@ -182,13 +182,19 @@ test('Agent proposals require approval and each request starts a new conversatio
           type: 'function_call', name: 'search_catalog', call_id: 'call_search',
           arguments: JSON.stringify({ query: 'cafe', category_id: null, price_min: 0, price_max: 20, owned: false, sort: 'price_asc', offset: 0 })
         }] });
-        const { items } = JSON.parse(input.at(-1).output);
+        const { items } = JSON.parse(input.find(entry => entry.type === 'function_call_output' && entry.call_id === 'call_search').output);
         if (items.length !== 1 || items[0].name !== 'Roman' || items[0].price !== 15) return new Response(null, { status: 400 });
+        if (!input.some(entry => entry.type === 'function_call_output' && entry.call_id === 'call_item')) {
+          return Response.json({ status: 'completed', output: [
+            { type: 'function_call', name: 'get_catalog_items', call_id: 'call_item', arguments: JSON.stringify({ ids: [items[0].id] }) },
+            { type: 'function_call', name: 'read_page', call_id: 'call_page', arguments: JSON.stringify({ page: 'profile', section: null, block: null }) }
+          ] });
+        }
       }
       return Response.json({status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'À vous de vérifier.' }] }]});
     };
   `);
-  const environment = { DATABASE_PATH: path.join(folder, 'catalog.sqlite'), OPEN_AI: '', OPEN_AI_MODEL: '',
+  const environment = { DATABASE_PATH: path.join(folder, 'catalog.sqlite'), OWNER: 'Test catalogue', OPEN_AI: '', OPEN_AI_MODEL: '',
     NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + pathToFileURL(fixture).href].filter(Boolean).join(' ') };
   const disabled = await startServer(t, environment);
   assert.equal((await disabled('/api/agent/session', { method: 'POST' })).status, 404);
@@ -256,9 +262,14 @@ test('Agent proposals require approval and each request starts a new conversatio
   const answer = await read();
   assert.equal(answer.reply.text, 'À vous de vérifier.');
   assert.equal(answer.actions.length, 0);
+  assert.deepEqual(answer.catalog, { name: 'Test catalogue', path: '/' });
+  assert(answer.steps.includes('Résultats de la recherche · « Roman »'));
+  assert(answer.steps.includes('Lecture des articles · « Roman »'));
+  assert(answer.steps.includes('Lecture de la page « En savoir plus sur moi »'));
   const dismissed = await request(endpoint + '/reject', { method: 'POST', token, body: { revision: answer.revision } });
   assert.equal(dismissed.data.message, '');
   assert.equal(dismissed.data.reply, null);
+  assert.deepEqual(dismissed.data.steps, []);
   const image = 'https://example.com/agent-test-image.png';
   const [bookCategory] = (await request('/api/categories')).data;
   const remotePhoto = await request('/api/items', { method: 'POST', token, body: {
@@ -502,9 +513,16 @@ test('default Standalone reads and writes an existing database', { timeout: 2000
   assert.equal((await request('/api/config', { ...save, body: {
     ...settings, avoidGroups: [{ ...legacyAvoidGroup, blocks: [{ type: 'colors', colors: [{ label: 'Orange', hex: 'orange' }] }] }]
   } })).status, 400);
-  assert.equal((await request('/api/config', { ...save, body: { ...settings, avoidEnabled: false } })).status, 200);
-  assert.equal((await request('/api/config')).data.settings.avoidGroups, undefined);
-  assert.deepEqual((await request('/api/config/admin', { token })).data.settings.avoidGroups, settings.avoidGroups);
+  assert.equal((await request('/api/config', { ...save, body: { ...settings, profileEnabled: 'false' } })).status, 400);
+  assert.equal((await request('/api/config', { ...save, body: { ...settings, profileEnabled: false, avoidEnabled: false } })).status, 200);
+  const hidden = (await request('/api/config')).data.settings;
+  assert.equal(hidden.profileEnabled, false);
+  assert.equal(hidden.profileCategories, undefined);
+  assert.equal(hidden.guestTabTitles.profile, undefined);
+  assert.equal(hidden.avoidGroups, undefined);
+  const hiddenAdmin = (await request('/api/config/admin', { token })).data.settings;
+  assert.deepEqual(hiddenAdmin.profileCategories, settings.profileCategories);
+  assert.deepEqual(hiddenAdmin.avoidGroups, settings.avoidGroups);
 
   assert.equal((await request('/api/items/15', {
     method: 'PUT', token, body: { owned: true, last_interest_date: '2025-01-01T12:00:00Z' }

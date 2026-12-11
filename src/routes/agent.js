@@ -17,6 +17,7 @@ export const agentEnabled = Boolean(key);
 const sessions = new Map();
 const running = new Set();
 const idleLifetime = 30 * 60_000;
+const maxActivityEntries = 16;
 let io;
 let budget;
 let findTenant;
@@ -106,8 +107,8 @@ export function attachAgentSocket(server) {
 }
 
 function view(session) {
-  const { sequence, revision, actions, previews, phase, message, reply, status, error } = session;
-  return JSON.parse(JSON.stringify({ sequence, revision, actions, previews, phase, message, reply, status, error },
+  const { sequence, revision, actions, previews, phase, message, reply, status, error, catalog, steps } = session;
+  return JSON.parse(JSON.stringify({ sequence, revision, actions, previews, phase, message, reply, status, error, catalog, steps },
     (_key, value) => session.redact(value)));
 }
 
@@ -119,7 +120,7 @@ function update(session, state) {
 
 function finishRequest(session, status) {
   update(session, { message: '', reply: null, error: '', actions: [], previews: [], images: new Map(),
-    phase: 'idle', revision: session.revision + 1, status });
+    phase: 'idle', revision: session.revision + 1, status, steps: [] });
 }
 
 function principal(req) {
@@ -147,10 +148,11 @@ router.post('/session', (req, res) => {
   const session = {
     id, owner, expires: req.user.exp * 1000, activity: Date.now(),
     tenantId: req.tenant?.id,
+    catalog: { name: req.catalog.owner, path: req.tenant ? '/' + req.tenant.slug : '/' },
     redact: agentRedactor(req.tenant?.otpSecret),
     tokenHash: fingerprint(req.sessionToken),
     sequence: 0, revision: 0, actions: [], previews: [], images: new Map(), phase: 'idle',
-    message: '', reply: null, status: '', error: ''
+    message: '', reply: null, status: '', error: '', steps: []
   };
   sessions.set(id, session);
   res.status(201).json({ id, state: view(session) });
@@ -211,10 +213,12 @@ router.post('/:id/turn', express.json({ limit: '24kb' }), async (req, res) => {
   const controller = new AbortController();
   session.controller = controller;
   const timeout = setTimeout(() => controller.abort(), limits.timeoutMs);
-  update(session, { phase: 'thinking', message, reply: null, error: '', status: 'Analyse de votre demande…' });
+  update(session, { phase: 'thinking', message, reply: null, error: '', status: 'Analyse de votre demande…', steps: [] });
   res.status(202).json(view(session));
   const progress = status => {
-    if (!controller.signal.aborted && status !== session.status) update(session, { status });
+    if (!controller.signal.aborted && status !== session.status) {
+      update(session, { status, steps: [...session.steps.slice(1 - maxActivityEntries), status] });
+    }
   };
   runAgent({ key, model, message, catalog: req.catalog, signal: controller.signal, progress,
     redact: session.redact, allowTrace: isDirectLocalRequest(req) })

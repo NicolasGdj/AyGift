@@ -57,12 +57,14 @@ export const pageViews = [
   { view: 'roulette', icon: 'shuffle', detail: 'Tirage d’une idée cadeau et réglages de la page.' }
 ];
 
+export function editorKey(entry) {
+  if (!editorKeys.has(entry)) editorKeys.set(entry, ++nextEditorKey);
+  return editorKeys.get(entry);
+}
+
 export const pageMethods = {
   moveEntry,
-  editorKey(entry) {
-    if (!editorKeys.has(entry)) editorKeys.set(entry, ++nextEditorKey);
-    return editorKeys.get(entry);
-  },
+  editorKey,
   togglePageSection(section) {
     this.activePageSection = this.activePageSection === section ? null : section;
   },

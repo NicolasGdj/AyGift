@@ -7,6 +7,10 @@
   overflow-wrap: anywhere;
 }
 .agent-workspace-empty { padding-block-start: clamp(2.5rem, 16dvh, 10rem); }
+.agent-catalog { margin: 0; }
+.agent-workspace-empty > .agent-catalog { text-align: center; }
+.agent-activity ol { margin-block: .4rem 0; padding-inline-start: 1.4rem; }
+.agent-activity li + li { margin-block-start: .25rem; }
 .agent-intro { display: grid; justify-items: center; gap: .6rem; padding-inline: 1rem; text-align: center; }
 .agent-intro h2 { font-size: clamp(1.65rem, 6vw, 2.45rem); }
 .agent-intro .agent-avatar { width: 3rem; height: 3rem; border-radius: 1rem; }
@@ -90,7 +94,11 @@
 .agent-podium-review .podium-grid { column-gap: .35rem; }
 .agent-podium-review .item-card h3 { font-size: .86rem; }
 .agent-podium-review .item-open { cursor: default; }
-.agent-top-editor { display: grid; gap: .8rem; }
+.agent-item-selection, .agent-page-editor, .agent-page-content { display: grid; gap: .8rem; min-width: 0; }
+.agent-page-review { grid-column: 1 / -1; min-width: 0; }
+.agent-page-content { padding-block-start: .45rem; }
+.agent-page-content p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-page-content .profile-table-wrap { overflow-x: auto; }
 .agent-thumb {
   aspect-ratio: 1;
   inline-size: clamp(2.35rem, 12vw, 4rem);

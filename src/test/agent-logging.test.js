@@ -130,6 +130,8 @@ test('Agent prints the OpenAI requests and responses with secrets redacted in de
   assert.equal(blocks[3].payload.output[0].content[0].text, 'I found a book.');
   assert.equal(blocks[5].payload.error.code, 'rate_limit_exceeded');
   assert.match(blocks[5].payload.error.message, /Too many requests/);
-  assert.deepEqual(progress, ['Recherche de produits sur le Web…', 'Recherche dans le catalogue…']);
+  assert.deepEqual(progress, [
+    'Recherche de produits sur le Web…', 'Recherche d’articles · « test book »', 'Résultats de la recherche · « Test book »'
+  ]);
   assert.doesNotMatch(JSON.stringify(blocks), /secret-api-key|encrypted-private-reasoning/);
 });

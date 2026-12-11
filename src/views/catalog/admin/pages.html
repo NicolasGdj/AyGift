@@ -8,8 +8,8 @@
   </div>
 
   <form v-if="adminView === 'profile' || adminView === 'avoid'" id="page-settings" class="page-workspace" @submit.prevent="saveSettings">
-    <label v-if="adminView === 'avoid'" class="panel page-visibility">
-      <input type="checkbox" v-model="draft.avoidEnabled"> Afficher cette page aux invités
+    <label class="panel page-visibility">
+      <input type="checkbox" v-model="draft[adminView === 'profile' ? 'profileEnabled' : 'avoidEnabled']"> Afficher cette page aux invités
     </label>
 
     <section class="panel page-content-editor" :aria-label="adminView === 'avoid' ? 'Cadeaux à éviter' : 'Sections du profil'">

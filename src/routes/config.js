@@ -7,18 +7,14 @@ import {
   rouletteSpeeds, rouletteStyles
 } from '../public/js/settings.js';
 import { styleOptions } from '../public/js/themes.js';
+import {
+  cleanColorRow, cleanProfileBlock, cleanRow, requiredWelcomeFields, validColor, validColorRow, validIds, validList,
+  validProfileBlock, validRow, validText, validTitle, welcomeLimits
+} from '../catalog/page-content.js';
 import { agentEnabled } from './agent.js';
 
 const router = express.Router();
-const validIds = (ids) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id > 0);
 const colorKeys = Object.keys(defaultSettings.colors);
-const welcomeLimits = { siteName: 60, ownerName: 80, title: 120, description: 500, guestButton: 60, adminButton: 60, loginTitle: 120, loginDescription: 500 };
-const validText = (value, limit) => typeof value === 'string' && value.length <= limit;
-const validColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
-const validTitle = (value, limit) => validText(value, limit) && value.trim().length > 0;
-const validList = (value, validate) => Array.isArray(value) && value.length <= maxPreferenceRows && value.every(validate);
-const validRow = row => row && validTitle(row.label, 60) && validTitle(row.value, 60);
-const validColorRow = row => row && validText(row.label, 60) && validColor(row.hex);
 
 function cleanTabText(titles, labels, limit) {
   if (!titles || typeof titles !== 'object' || Array.isArray(titles)) return null;
@@ -46,32 +42,7 @@ function cleanRoulette(submitted, current) {
   return { style, speed, buttonLabel: buttonLabel.trim(), unreservedOnly };
 }
 
-function validProfileBlock(block) {
-  switch (block?.type) {
-    case 'text': return validTitle(block.text, 1500);
-    case 'table':
-      return Array.isArray(block.headers) && block.headers.length === 2 &&
-        block.headers.every(header => validTitle(header, 60)) && validList(block.rows, validRow);
-    case 'carousel': return validText(block.title, 80) && validIds(block.itemIds) && block.itemIds.length <= maxPreferenceRows;
-    case 'colors': return validList(block.colors, validColorRow);
-    default: return false;
-  }
-}
-
-function cleanProfileBlock(block) {
-  const { type } = block;
-  switch (type) {
-    case 'text': return { type, text: block.text.trim() };
-    case 'table': return { type, headers: block.headers.map(header => header.trim()), rows: block.rows.map(cleanRow) };
-    case 'carousel': return { type, title: block.title.trim(), itemIds: [...new Set(block.itemIds)] };
-    case 'colors': return { type, colors: block.colors.map(cleanColorRow) };
-  }
-}
-
 const validBlocks = blocks => validList(blocks, validProfileBlock);
-
-const cleanRow = ({ label, value }) => ({ label: label.trim(), value: value.trim() });
-const cleanColorRow = ({ label, hex }) => ({ label: label.trim(), hex: hex.toLowerCase() });
 
 router.get('/', async (req, res, next) => {
   try {
@@ -108,7 +79,7 @@ router.put('/', authenticateToken, express.json({ limit: '256kb' }), async (req,
     roulette: submittedRoulette = current.roulette,
     guestTabTitles = current.guestTabTitles, adminTabTitles = current.adminTabTitles, guestTabIntros = current.guestTabIntros,
     appearance: submittedAppearance = current.appearance,
-    profileCategories = current.profileCategories ?? undefined
+    profileEnabled = current.profileEnabled, profileCategories = current.profileCategories ?? undefined
   } = req.body || {};
   const guestTitles = cleanTabText(guestTabTitles, guestTabLabels, maxTabTitleLength);
   const adminTitles = cleanTabText(adminTabTitles, adminTabLabels, maxTabTitleLength);
@@ -125,8 +96,9 @@ router.put('/', authenticateToken, express.json({ limit: '256kb' }), async (req,
       !Number.isInteger(recentLimit) || recentLimit < 1 || recentLimit > maxFeaturedLimit ||
       typeof recentEnabled !== 'boolean' || !validText(recentTitle, maxFeaturedTitleLength) ||
       !welcome || !Object.entries(welcomeLimits).every(([key, max]) => validText(welcome[key], max)) ||
-      !welcome.siteName.trim() || !welcome.guestButton.trim() || !welcome.adminButton.trim() || !welcome.loginTitle.trim() ||
+      !requiredWelcomeFields.every(key => welcome[key].trim()) ||
       !validList(sizes, validRow) || !validList(favoriteColors, validColorRow) || !guestTitles || !adminTitles ||
+      typeof profileEnabled !== 'boolean' ||
       (profileCategories !== undefined && !validList(profileCategories, category => category && validTitle(category.title, 80) &&
         validText(category.intro, 1500) && validBlocks(category.blocks))) ||
       typeof avoidEnabled !== 'boolean' || !validText(avoidIntro, 500) ||
@@ -155,6 +127,7 @@ router.put('/', authenticateToken, express.json({ limit: '256kb' }), async (req,
     recentTitle: recentTitle.trim() || defaultSettings.recentTitle,
     sizes: sizes.map(cleanRow),
     favoriteColors: favoriteColors.map(cleanColorRow),
+    profileEnabled,
     guestTabTitles: guestTitles,
     guestTabIntros: guestIntros,
     adminTabTitles: adminTitles,

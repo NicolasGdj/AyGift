@@ -1,7 +1,7 @@
 import Ajv from 'ajv';
 import { actionSchema } from './action-registry.js';
 import { invalidDraft, strictObject } from './actions/schema.js';
-import { getCatalogItems, readCatalogOrder, searchCatalog } from './catalog-tools.js';
+import { getCatalogItems, readCatalogOrder, readPage, searchCatalog } from './catalog-tools.js';
 import { prepareDraft } from './draft.js';
 
 const proposeActions = {
@@ -17,7 +17,7 @@ const proposeActions = {
 };
 
 const ajv = new Ajv({ strict: false });
-const definitions = [searchCatalog, getCatalogItems, readCatalogOrder, proposeActions];
+const definitions = [searchCatalog, getCatalogItems, readCatalogOrder, readPage, proposeActions];
 const functions = new Map(definitions.map(({ name, description, properties, run }) => {
   const parameters = strictObject(properties);
   return [name, { schema: { type: 'function', name, description, strict: true, parameters }, validate: ajv.compile(parameters), run }];

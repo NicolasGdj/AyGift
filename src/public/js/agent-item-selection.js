@@ -1,12 +1,16 @@
-import { render as agentTopEditorRender } from '/render/agent-top-editor.js';
+import { render } from '/render/agent-item-selection.js';
 import { apiFetch } from './catalog-api.js';
 import { emptyPage } from './methods/data.js';
 import { moveEntry } from './reorder-list.js';
 
 const pageSize = 12;
 
-export const agentTopEditor = {
-  props: { modelValue: Array, items: Array, categories: Object },
+export const agentItemSelection = {
+  props: {
+    modelValue: Array, items: Array, categories: Object,
+    limit: { type: Number, default: 3 },
+    unownedOnly: { type: Boolean, default: true }
+  },
   emits: ['update:modelValue'],
   data() {
     return {
@@ -35,7 +39,8 @@ export const agentTopEditor = {
       this.request = request;
       this.page.pending = true;
       this.page.error = false;
-      const query = new URLSearchParams({ owned: 'false', search: this.query.trim(), offset: this.page.items.length, limit: pageSize + 1 });
+      const query = new URLSearchParams({ search: this.query.trim(), offset: this.page.items.length, limit: pageSize + 1 });
+      if (this.unownedOnly) query.set('owned', 'false');
       try {
         const response = await apiFetch('/api/items?' + query, { signal: request.signal });
         if (!response.ok) throw new Error('Articles indisponibles');
@@ -55,7 +60,7 @@ export const agentTopEditor = {
     toggle(item) {
       if (this.modelValue.includes(item.id)) {
         this.$emit('update:modelValue', this.modelValue.filter(id => id !== item.id));
-      } else if (this.modelValue.length < 3) {
+      } else if (this.modelValue.length < this.limit) {
         this.choices.set(item.id, item);
         this.$emit('update:modelValue', [...this.modelValue, item.id]);
       }
@@ -66,5 +71,5 @@ export const agentTopEditor = {
       this.$emit('update:modelValue', order);
     }
   },
-  render: agentTopEditorRender
+  render
 };

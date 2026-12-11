@@ -49,10 +49,12 @@ async function exchangeWithOpenAI({ key, model, catalog, message, signal, progre
   let proposal = { actions: [], previews: [] };
   const context = { catalog, progress, setProposal: value => { proposal = value; } };
   let localTools = 0;
+  let hasPageContent = false;
   for (let round = 1; round <= limits.rounds; round++) {
     signal?.throwIfAborted();
     if (Buffer.byteLength(JSON.stringify(input)) > limits.inputBytes) throw agentError('input_limit', 'Agent input limit');
-    const webAllowance = Math.max(0, Math.min(limits.webPerCall, limits.webSearches - (round - 1) * limits.webPerCall));
+    const webAllowance = hasPageContent ? 0
+      : Math.max(0, Math.min(limits.webPerCall, limits.webSearches - (round - 1) * limits.webPerCall));
     const requestStartedAt = performance.now();
     stats.requests++;
     log('openai.request', { round });
@@ -123,6 +125,7 @@ async function exchangeWithOpenAI({ key, model, catalog, message, signal, progre
     for (const call of calls) {
       const toolStartedAt = performance.now();
       const { name, output } = await executeTool(call, context, redact);
+      if (name === 'read_page' && !output.error) hasPageContent = true;
       log('tool.result', { round, name, ok: !output.error, durationMs: Math.round(performance.now() - toolStartedAt),
         count: output.items?.length ?? output.proposed });
       toolOutputs.push({ type: 'function_call_output', call_id: redact(call.call_id),

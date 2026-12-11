@@ -1,6 +1,8 @@
 import { render } from '/render/agent-proposal.js';
-import { agentTopEditor } from './agent-top-editor.js';
+import { agentItemSelection } from './agent-item-selection.js';
+import { agentPageContent, agentPageEditor } from './agent-page.js';
 import { formatPrice } from './methods/items.js';
+import { guestPageVisibility, guestTabLabels } from './settings.js';
 
 const itemTypes = ['create_item', 'edit_item', 'move_item', 'delete_item', 'renew_interest'];
 const labels = {
@@ -8,15 +10,20 @@ const labels = {
   delete_item: 'Article à supprimer', create_category: 'Nouvelle catégorie', delete_category: 'Catégorie à supprimer',
   rename_category: 'Catégorie renommée', move_category: 'Ordre des catégories',
   renew_interest: 'Envie renouvelée', set_top_picks: 'Top 3',
-  set_color: 'Couleur du site', set_page: 'Visibilité'
+  set_color: 'Couleur du site', set_page: 'Visibilité',
+  edit_page_section: 'Section de page', edit_page_block: 'Bloc de page', append_table_rows: 'Lignes ajoutées au tableau',
+  set_page_copy: 'Texte de page'
 };
 const colors = { accent: 'Accent', background: 'Fond de page', surface: 'Surface des cartes', text: 'Texte', reservation: 'Réservations' };
-const pages = { rouletteEnabled: 'Roulette', avoidEnabled: 'Pas pour moi', featuredEnabled: 'Mise en avant', recentEnabled: 'Envies récentes' };
+const pages = {
+  ...Object.fromEntries(Object.entries(guestPageVisibility).map(([view, key]) => [key, guestTabLabels[view]])),
+  featuredEnabled: 'Mise en avant', recentEnabled: 'Envies récentes'
+};
 const settingLabels = { ...colors, ...pages };
 
 export const agentProposal = {
   render,
-  components: { AgentTopEditor: agentTopEditor },
+  components: { AgentItemSelection: agentItemSelection, AgentPageContent: agentPageContent, AgentPageEditor: agentPageEditor },
   props: { state: Object, categories: Array, working: Boolean, error: String, photos: Map },
   emits: ['change', 'approve', 'reject', 'editing', 'article'],
   data() {
@@ -49,10 +56,14 @@ export const agentProposal = {
   methods: {
     formatPrice,
     isItem(preview) { return itemTypes.includes(preview.type); },
+    isPageChange({ type }) { return ['edit_page_section', 'edit_page_block', 'append_table_rows', 'set_page_copy'].includes(type); },
     actionIcon(type) {
-      return { set_color: 'palette', set_page: 'eye', set_top_picks: 'gift', move_category: 'grip' }[type] || 'folder';
+      return { set_color: 'palette', set_page: 'eye', set_top_picks: 'gift', move_category: 'grip', append_table_rows: 'table' }[type] || 'folder';
     },
     titleOf(preview) {
+      if (this.isPageChange(preview)) {
+        return preview.pageName + ' · ' + (preview.sectionTitle || preview.after?.title || preview.label);
+      }
       return preview.after?.name || preview.before?.name || preview.categoryName || settingLabels[preview.key] || labels[preview.type];
     },
     itemSummary(preview) {
@@ -71,7 +82,7 @@ export const agentProposal = {
     },
     openEditor(index) {
       this.editIndex = index;
-      this.edit = { ...this.state.actions[index] };
+      this.edit = JSON.parse(JSON.stringify(this.state.actions[index]));
       this.$emit('editing', true);
       this.$nextTick(() => {
         const editor = this.$el.querySelector('.agent-edit');

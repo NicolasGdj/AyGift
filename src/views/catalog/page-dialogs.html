@@ -29,71 +29,30 @@
     </button>
   </div>
   <form v-else class="modal-form editor-fields" @submit.prevent="applyProfileBlock">
-    <template v-for="block in [profileEditor.block]">
-      <label v-if="block.type === 'text'" class="input-group">
-        Texte
-        <textarea v-model.trim="block.text" rows="5" maxlength="1500" required></textarea>
-      </label>
-      <template v-else-if="block.type === 'table'">
-        <div class="profile-columns">
-          <label v-for="(_, column) in block.headers" :key="column" class="input-group">
-            {{ 'Colonne ' + (column + 1) }}
-            <input v-model.trim="block.headers[column]" maxlength="60" required>
-          </label>
-        </div>
-        <div v-for="(row, index) in block.rows" :key="editorKey(row)" class="page-table-row">
-          <label class="input-group"><span class="sr-only">{{ block.headers[0] }}, ligne {{ index + 1 }}</span>
-            <input v-model.trim="row.label" :placeholder="block.headers[0]" maxlength="60" required>
-          </label>
-          <label class="input-group"><span class="sr-only">{{ block.headers[1] }}, ligne {{ index + 1 }}</span>
-            <input v-model.trim="row.value" :placeholder="block.headers[1]" maxlength="60" required>
-          </label>
-          <button type="button" class="btn back-btn icon-button" :aria-label="'Retirer la ligne ' + (index + 1)"
-            @click="block.rows.splice(index, 1)"><ui-icon name="close"></ui-icon></button>
-        </div>
-        <button type="button" class="btn back-btn page-add-block" :disabled="block.rows.length >= preferenceLimit"
-          @click="block.rows.push({ label: '', value: '' })"><ui-icon name="plus"></ui-icon> Ajouter une ligne</button>
-      </template>
-      <template v-else-if="block.type === 'colors'">
-        <div v-for="(color, index) in block.colors" :key="editorKey(color)" class="page-color-row">
-          <label class="input-group"><span class="sr-only">Couleur {{ index + 1 }}</span><input type="color" v-model="color.hex"></label>
-          <label class="input-group"><span class="sr-only">Nom de la couleur {{ index + 1 }}</span>
-            <input v-model.trim="color.label" maxlength="60" placeholder="Nom (facultatif)">
-          </label>
-          <button type="button" class="btn back-btn icon-button" :aria-label="'Retirer la couleur ' + (index + 1)"
-            @click="block.colors.splice(index, 1)"><ui-icon name="close"></ui-icon></button>
-        </div>
-        <button type="button" class="btn back-btn page-add-block" :disabled="block.colors.length >= preferenceLimit"
-          @click="block.colors.push({ label: '', hex: draft.colors.accent })"><ui-icon name="plus"></ui-icon> Ajouter une couleur</button>
-      </template>
-      <template v-else-if="block.type === 'carousel'">
-        <label class="input-group">Titre du carrousel <span class="hint">(facultatif)</span>
-          <input v-model.trim="block.title" maxlength="80">
-        </label>
-        <reorder-list v-if="block.itemIds.length" :items="block.itemIds" :item-key="id => id" :item-label="id => profileItems[id]?.name || 'Article #' + id"
-          @move="(from, to) => moveEntry(block.itemIds, from, to)">
-          <template #default="{ item: id }">
-            <span class="admin-thumb"><product-photo :src="profileItems[id]?.image"></product-photo></span>
-            <span class="row-label"><strong>{{ profileItems[id]?.name || 'Article #' + id }}</strong>
-              <span v-if="profileItems[id]?.owned" class="hint">Déjà possédé</span>
-            </span>
-            <button type="button" class="btn back-btn icon-button" :aria-label="'Retirer ' + (profileItems[id]?.name || 'l’article #' + id)"
-              @click="toggleProfileItem(block, { id })"><ui-icon name="close"></ui-icon></button>
-          </template>
-        </reorder-list>
-        <div v-if="profileError" class="actions">
-          <p class="hint" role="status">Titres des articles indisponibles.</p>
-          <button type="button" class="btn back-btn btn-small" @click="loadProfileItems(editablePageSections)">Réessayer</button>
-        </div>
-        <button type="button" class="btn back-btn page-add-block" :aria-expanded="profilePicker === block"
-          @click="toggleProfilePicker(block)"><ui-icon :name="profilePicker === block ? 'close' : 'plus'"></ui-icon>
-          {{ profilePicker === block ? 'Fermer la sélection' : 'Choisir les articles' }}
-        </button>
-        <article-picker v-if="profilePicker === block" v-model="searchQuery" :page="pages.articles"
-          :selected="block.itemIds" :categories="categoryNames" :limit="preferenceLimit"
-          @pick="toggleProfileItem(block, $event)" @more="loadPage('articles')"></article-picker>
-      </template>
-    </template>
+    <page-block-fields :block="profileEditor.block" :accent="draft.colors.accent" v-slot="{ block }">
+      <reorder-list v-if="block.itemIds.length" :items="block.itemIds" :item-key="id => id" :item-label="id => profileItems[id]?.name || 'Article #' + id"
+        @move="(from, to) => moveEntry(block.itemIds, from, to)">
+        <template #default="{ item: id }">
+          <span class="admin-thumb"><product-photo :src="profileItems[id]?.image"></product-photo></span>
+          <span class="row-label"><strong>{{ profileItems[id]?.name || 'Article #' + id }}</strong>
+            <span v-if="profileItems[id]?.owned" class="hint">Déjà possédé</span>
+          </span>
+          <button type="button" class="btn back-btn icon-button" :aria-label="'Retirer ' + (profileItems[id]?.name || 'l’article #' + id)"
+            @click="toggleProfileItem(block, { id })"><ui-icon name="close"></ui-icon></button>
+        </template>
+      </reorder-list>
+      <div v-if="profileError" class="actions">
+        <p class="hint" role="status">Titres des articles indisponibles.</p>
+        <button type="button" class="btn back-btn btn-small" @click="loadProfileItems(editablePageSections)">Réessayer</button>
+      </div>
+      <button type="button" class="btn back-btn page-add-block" :aria-expanded="profilePicker === block"
+        @click="toggleProfilePicker(block)"><ui-icon :name="profilePicker === block ? 'close' : 'plus'"></ui-icon>
+        {{ profilePicker === block ? 'Fermer la sélection' : 'Choisir les articles' }}
+      </button>
+      <article-picker v-if="profilePicker === block" v-model="searchQuery" :page="pages.articles"
+        :selected="block.itemIds" :categories="categoryNames" :limit="preferenceLimit"
+        @pick="toggleProfileItem(block, $event)" @more="loadPage('articles')"></article-picker>
+    </page-block-fields>
     <div class="modal-buttons editor-footer">
       <button type="submit" class="btn btn-primary">{{ profileEditor.original ? 'Appliquer' : 'Ajouter le bloc' }}</button>
       <button type="button" class="btn back-btn" @click="closeProfileEditor">Annuler</button>

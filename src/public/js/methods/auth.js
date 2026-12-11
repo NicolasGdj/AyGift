@@ -155,6 +155,10 @@ export const authMethods = {
       this.guestPending = false;
     }
   },
+  async switchToOwner() {
+    await this.logout();
+    if (!this.isAdmin) this.selectOwner();
+  },
   async logout() {
     if (this.adminSession) {
       try {
