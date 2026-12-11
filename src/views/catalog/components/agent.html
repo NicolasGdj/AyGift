@@ -1,7 +1,5 @@
 <section class="agent-workspace" :class="{ 'agent-workspace-empty': !state?.message }" aria-label="Agent">
-  <p v-if="state?.catalog" class="agent-catalog hint">
-    Catalogue {{ state.catalog.name }} <span v-if="state.catalog.path !== '/'">· {{ state.catalog.path }}</span>
-  </p>
+
   <template v-if="!state?.message">
     <header class="agent-intro">
       <span class="agent-avatar"><ui-icon name="sparkles"></ui-icon></span>
@@ -43,7 +41,6 @@
                   <li>« Supprime ma catégorie Archives et ses articles. »</li>
                 </ul>
               </section>
-
               <section class="agent-example-card">
                 <h3><ui-icon name="text"></ui-icon> Pages</h3>
                 <ul>
